@@ -18,9 +18,34 @@
     quality: { quality: 60, momentum: 20, earnings: 20 },
     momentum: { quality: 20, momentum: 60, earnings: 20 },
     earnings: { quality: 20, momentum: 20, earnings: 60 },
+    lead: { quality: 25, momentum: 35, earnings: 40 },
   };
 
+  /* 한박자 선행 필터 — 실적이 먼저 터졌는데 주가는 아직 과열 전 초입
+     (1) 어닝 서프라이즈 > 0%   (2) RSI 40~65 (과열 전)
+     (3) 300일선 위 또는 150·300선 정배열, 300일선 이격 -12%~+20% (지지·초입)
+     (4) 1년 수익률 100% 이상 이미 급등한 종목 제외  */
+  function isLeadSetup(s) {
+    const t = s.technical || {};
+    const e = s.earnings || {};
+    const eps = e.epsSurprise;
+    const rsi = t.rsi14;
+    const d300 = t.ma300Dev;
+    if (!isNum(eps) || eps <= 0) return false;
+    if (!isNum(rsi) || rsi < 40 || rsi > 65) return false;
+    if (!isNum(d300) || d300 > 20 || d300 < -12) return false;
+    if (!(t.above300 === true || t.goldenAlign === true)) return false;
+    if (isNum(t.ret12m) && t.ret12m >= 100) return false;
+    return true;
+  }
+
   const PRESETS = {
+    lead: {
+      desc: '한박자 선행 세팅 — 어닝 서프라이즈 40% 가중. 실적은 이미 예상을 웃돌았는데 주가는 아직 과열 전(RSI 40~65) · 300일선 위나 정배열 초입인 종목만. 1년 100% 이상 이미 급등한 종목은 제외합니다.',
+      sort: 'total',
+      weights: { quality: 25, momentum: 35, earnings: 40 },
+      filter: isLeadSetup,
+    },
     all: {
       desc: '전 팩터 백분위 종합 상위 종목. 가중치를 바꾸면 순위가 즉시 다시 매겨집니다.',
       sort: 'total',
@@ -382,8 +407,11 @@
       out.textContent = sum > 0 ? `${Math.round((state.weights[f] / sum) * 100)}%` : '0%';
     });
     $$('[data-wpreset]').forEach((b) => {
-      const p = WPRESETS[b.dataset.wpreset];
-      const on = p && FACTORS.every((f) => p[f] === state.weights[f]);
+      const key = b.dataset.wpreset;
+      const p = WPRESETS[key];
+      let on = p && FACTORS.every((f) => p[f] === state.weights[f]);
+      // 선행형은 가중치+필터가 함께 걸린 상태일 때만 켜짐
+      if (on && PRESETS[key]?.weights) on = state.preset === key;
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
@@ -431,7 +459,7 @@
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     const asOf = state.data?.meta?.as_of || new Date().toISOString().slice(0, 10);
-    const pname = { all: '멀티팩터', magic: '마법공식', ma: '150300선', surprise: '어닝서프라이즈', cool: '과열전' }[state.preset];
+    const pname = { lead: '한박자선행', all: '멀티팩터', magic: '마법공식', ma: '150300선', surprise: '어닝서프라이즈', cool: '과열전' }[state.preset] || '멀티팩터';
     a.href = URL.createObjectURL(blob);
     a.download = `퀀트투자_${pname}_${asOf}.csv`;
     document.body.appendChild(a);
@@ -807,6 +835,8 @@
     $$('[data-wpreset]').forEach((b) => {
       b.addEventListener('click', () => {
         const key = b.dataset.wpreset;
+        // 선행형처럼 필터까지 묶인 프리셋은 가중치와 필터를 한 번에 적용
+        if (PRESETS[key]?.weights) { applyPreset(key, true); return; }
         setWeights(WPRESETS[key]);
       });
     });
@@ -879,14 +909,19 @@
     $$('.preset').forEach((b) => {
       const on = b.dataset.preset === key;
       b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', on ? 'true' : 'false');
+      else b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     const p = PRESETS[key];
+    // 가중치까지 함께 지정하는 프리셋(한박자 선행)
+    if (p.weights) state.weights = { ...p.weights };
+    syncWeightUI();
     state.sort = p.sort;
     state.sortDir = 'desc';
     const sel = $('#sortSelect');
     if ([...sel.options].some((o) => o.value === p.sort)) sel.value = p.sort;
     render();
+    if (scroll && key === 'lead') toast('🎯 한박자 선행 세팅 — 어닝 40% · RSI 40~65 · 300일선 초입');
     if (scroll && window.innerWidth <= 720) {
       $('.table-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }

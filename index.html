@@ -94,6 +94,7 @@
       </div>
       <div class="weights-actions">
         <div class="wpresets" role="group" aria-label="가중치 프리셋">
+          <button class="chip-btn lead-chip" data-wpreset="lead" aria-pressed="false" title="퀄리티 25 · 모멘텀 35 · 어닝 40 + 한박자 선행 필터">🎯 선행형 25·35·40</button>
           <button class="chip-btn" data-wpreset="default" aria-pressed="true">기본 40·35·25</button>
           <button class="chip-btn" data-wpreset="balanced">균형</button>
           <button class="chip-btn" data-wpreset="quality">퀄리티</button>
@@ -123,6 +124,16 @@
 
   <!-- 프리셋 + 필터 -->
   <section class="controls" aria-label="프리셋과 필터">
+    <!-- 원클릭 선행 세팅 -->
+    <button class="preset lead-cta" data-preset="lead" type="button" aria-pressed="false">
+      <span class="lc-ico" aria-hidden="true">🎯</span>
+      <span class="lc-body">
+        <span class="lc-title">한박자 선행</span>
+        <span class="lc-sub">실적은 먼저 터졌는데, 주가는 아직 과열 전 초입</span>
+      </span>
+      <span class="lc-badge">원클릭</span>
+      <span class="lc-on">적용 중</span>
+    </button>
     <div class="preset-tabs" role="tablist" aria-label="빠른 프리셋">
       <button class="preset active" data-preset="all" role="tab" aria-selected="true"><span>🏆</span>멀티팩터 TOP</button>
       <button class="preset" data-preset="magic" role="tab" aria-selected="false"><span>💎</span>마법공식 저평가</button>
