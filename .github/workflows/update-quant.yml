@@ -1,0 +1,48 @@
+name: 퀀트 데이터 갱신
+
+on:
+  schedule:
+    # 미국장 마감(16:00 ET) 이후 · 화~토 07:40 KST
+    - cron: "40 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quant-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 체크아웃
+        uses: actions/checkout@v4
+
+      - name: 파이썬 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: 의존성 설치
+        run: |
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy requests lxml html5lib beautifulsoup4
+
+      - name: 데이터 수집 · 점수 계산
+        run: python scripts/collect.py
+
+      - name: 변경분 커밋
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/quant_data.json
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "chore: 퀀트 데이터 갱신 $(TZ=Asia/Seoul date +'%Y-%m-%d %H:%M')"
+            git push
+          fi
