@@ -602,3 +602,39 @@ canvas{display:block;width:100%}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.001s!important;transition-duration:.001s!important}
 }
+
+/* ───────────── 매도(익절)·손절 신호 뱃지 ───────────── */
+.sig-line{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
+.tk .sig-line{margin-top:3px}
+.sig{
+  display:inline-block;font-size:9.5px;font-weight:700;line-height:1.5;letter-spacing:.01em;
+  padding:1px 6px;border-radius:5px;white-space:nowrap;border:1px solid transparent;
+}
+.sig.warm{background:rgba(245,196,81,.12);border-color:rgba(245,196,81,.28);color:#f8d38a}
+.sig.hot{background:rgba(251,113,133,.13);border-color:rgba(251,113,133,.30);color:#fda4af}
+.sig.cut{background:rgba(239,68,68,.16);border-color:rgba(239,68,68,.34);color:#fca5a5}
+@media (max-width:720px){
+  .sc-sig{display:flex;gap:4px;flex-wrap:wrap}
+  .sig{font-size:9.5px;padding:2px 7px;border-radius:6px}
+}
+
+/* ───────────── 매도·손절 기준 안내 ───────────── */
+.exit-guide{margin-top:14px;padding:14px 18px}
+.exit-guide details summary{
+  cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  font-size:13px;font-weight:700;color:var(--text-2);
+}
+.exit-guide details summary::-webkit-details-marker{display:none}
+.exit-guide details summary::after{content:"▾";margin-left:auto;font-size:11px;color:var(--muted-2);transition:transform .15s}
+.exit-guide details[open] summary::after{transform:rotate(180deg)}
+.exit-guide .eg-hint{font-size:10.5px;font-weight:500;color:var(--muted-2)}
+.eg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.eg-item{
+  display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:11px;
+  background:rgba(148,163,184,.05);border:1px solid var(--line);
+}
+.eg-item b{font-size:11.5px;color:var(--text-2)}
+.eg-item span{font-size:11px;line-height:1.6;color:var(--muted)}
+.eg-item span b{font-size:11px;color:var(--text-2);font-weight:700}
+.eg-foot{font-size:10.5px;color:var(--muted-2);line-height:1.6;margin-top:10px}
+@media (max-width:640px){.eg-grid{grid-template-columns:1fr}}

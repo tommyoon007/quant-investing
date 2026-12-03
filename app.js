@@ -110,6 +110,45 @@
   const cls = (v) => (isNum(v) ? (v > 0 ? 'pos' : v < 0 ? 'neg' : '') : '');
   const topPct = (p) => (isNum(p) ? `상위 ${Math.max(1, Math.round(100 - p))}%` : '—');
 
+  /* ───────────── 매도(익절) · 손절 신호 ─────────────
+     사용자 합의 기준
+       · 익절: RSI(14) ≥ 68 (70 이상이면 과열 경고) / 300일선 이격 ≥ +25%
+       · 손절: 300일선 종가 이격 ≤ -3% (전제 이탈) / 매수 단가 대비 -8~-10% 마지노선(가이드)
+     데이터에 20일선(ma20·above20) 필드는 없어 이격·이평선 조건은 300일선으로만 판정한다. */
+  const EXIT_RULES = {
+    rsiCut: 68,
+    rsiHot: 70,
+    devHot: 25,
+    devCut: -3,
+    stop1: -8,
+    stop2: -10,
+  };
+
+  function exitSignals(s) {
+    const t = s?.technical || {};
+    const rsi = t.rsi14;
+    const d300 = t.ma300Dev;
+    const out = [];
+    if (isNum(rsi) && rsi >= EXIT_RULES.rsiHot) {
+      out.push({ tone: 'hot', text: `🔥 과열 RSI ${Math.floor(rsi)}`, tip: `RSI(14) ${rsi.toFixed(1)} — 70 이상 과열 구간. 1차 분할 익절, 추격 매수 금지` });
+    } else if (isNum(rsi) && rsi >= EXIT_RULES.rsiCut) {
+      out.push({ tone: 'warm', text: `📈 익절권 RSI ${Math.floor(rsi)}`, tip: `RSI(14) ${rsi.toFixed(1)} — 68 이상. 1차 분할 익절 검토 구간` });
+    }
+    if (isNum(d300) && d300 >= EXIT_RULES.devHot) {
+      out.push({ tone: 'warm', text: `🔥 이격 과열 ${fmtPct(d300, 0)}`, tip: `300일선 이격 ${fmtPct(d300)} — +25% 이상 이격 과열. 신규 매수 자제, 보유분 일부 정리` });
+    }
+    if (isNum(d300) && d300 <= EXIT_RULES.devCut) {
+      out.push({ tone: 'cut', text: `✂️ 300선 ${fmtPct(d300, 0)} 이탈`, tip: `300일선 종가 ${fmtPct(d300)} — -3% 이하 이탈. 추세 전제 붕괴, 손절 라인 확인` });
+    }
+    return out;
+  }
+
+  function sigLine(s, extraClass = '') {
+    const sigs = exitSignals(s);
+    if (!sigs.length) return '';
+    return `<span class="sig-line ${extraClass}">${sigs.map((x) => `<span class="sig ${x.tone}" title="${esc(x.tip)}">${esc(x.text)}</span>`).join('')}</span>`;
+  }
+
   function totalScore(s) {
     let sum = 0, wsum = 0;
     for (const f of FACTORS) {
@@ -331,6 +370,7 @@
           <div class="tk">
             <div class="tk-top"><span class="tk-sym">${esc(s.ticker)}</span><span class="tk-sec">${esc(s.sectorKo || '기타')}</span></div>
             <span class="tk-name">${names}</span>
+            ${sigLine(s)}
           </div>
         </td>
         <td class="c-num"><span class="mini-bar"><span class="tscore">${fmtScore(ts)}</span>${scoreBar(ts, 't')}</span></td>
@@ -370,7 +410,8 @@
           <span class="sc-f m"><i></i>모멘텀 <b>${fmtScore(s.scores?.momentum)}</b></span>
           <span class="sc-f e"><i></i>어닝 <b>${fmtScore(s.scores?.earnings)}</b></span>
           <span class="sc-extra">RSI ${isNum(t.rsi14) ? t.rsi14.toFixed(0) : '—'} · 150일 ${fmtPct(t.ma150Dev, 0)}</span>
-        </div>`;
+        </div>
+        ${sigLine(s, 'sc-sig')}`;
       cFrag.appendChild(card);
       }
     });
@@ -530,6 +571,17 @@
     const rsi = t.rsi14;
     const rsiNote = !isNum(rsi) ? '' : rsi >= 70 ? '과열 구간 (70 이상)' : rsi <= 30 ? '과매도 구간 (30 이하)' : rsi >= 40 && rsi <= 65 ? '과열 전 건강한 구간 (40~65)' : '';
 
+    // 매도(익절)·손절 체크
+    const exSigs = exitSignals(s);
+    const d300 = t.ma300Dev;
+    const ruleRow = (label, value, hit, word) => `
+      <div class="ma-row">
+        <span class="l">${label}</span>
+        <span class="r"><span>${value}</span><span class="tag ${hit ? 'down' : 'neutral'}">${hit ? word : '미해당'}</span></span>
+      </div>`;
+    const stop8 = isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null;
+    const stop10 = isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null;
+
     return `
     <div class="m-head">
       <div class="m-title">
@@ -626,6 +678,19 @@
           ${metric('상승여력', fmtPct(e.targetUpside), 'earnings.targetUpside')}
         </div>
         <div class="note-line">${e.nextEarnings ? `다음 실적 발표: ${e.nextEarnings}` : '다음 실적 발표일 정보 없음'}${roicPct !== '—' ? ` · ROIC ${roicPct}` : ''}</div>
+      </div>
+
+      <div class="m-panel wide">
+        <h3>매도(익절) · 손절 체크 <span class="hint">RSI 68+ · 300선 이격 +25% · 300선 -3%</span></h3>
+        ${exSigs.length
+          ? `<div class="sig-line">${exSigs.map((x) => `<span class="sig ${x.tone}" title="${esc(x.tip)}">${esc(x.text)}</span>`).join('')}</div>`
+          : '<p class="note-line" style="margin-top:0">지금은 익절·손절 신호에 해당하지 않습니다.</p>'}
+        <div class="ma-list" style="margin-top:10px">
+          ${ruleRow('1차 분할 익절 · RSI(14) 68+', isNum(rsi) ? rsi.toFixed(1) : '—', isNum(rsi) && rsi >= EXIT_RULES.rsiCut, isNum(rsi) && rsi >= EXIT_RULES.rsiHot ? '과열' : '익절권')}
+          ${ruleRow('이격 과열 · 300일선 +25%+', fmtPct(d300), isNum(d300) && d300 >= EXIT_RULES.devHot, '과열')}
+          ${ruleRow('전제 이탈 손절 · 300일선 -3% 이하', fmtPct(d300), isNum(d300) && d300 <= EXIT_RULES.devCut, '이탈')}
+        </div>
+        <div class="note-line">기계적 손절 마지노선은 매수 단가 대비 <b>-8%(1차) ~ -10%(마지노선)</b>입니다.${isNum(t.price) ? ` 지금 $${fmt(t.price)}에 매수했다면 $${fmt(stop8)} / $${fmt(stop10)}가 해당합니다.` : ''} 150·300일선이 함께 깨지는 추세 이탈이라면 기계적 손절보다 먼저 비중을 줄입니다.</div>
       </div>
 
       <div class="m-panel wide">

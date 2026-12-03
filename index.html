@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="퀀트투자">
-<link rel="stylesheet" href="./styles.css?v=5">
+<link rel="stylesheet" href="./styles.css?v=6">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
@@ -219,6 +219,35 @@
     </div>
   </section>
 
+  <!-- 매도·손절 기준 -->
+  <section class="card exit-guide" aria-label="매도 익절 손절 기준">
+    <details>
+      <summary>
+        <span class="eg-title">✂️ 매도(익절) · 손절 기준</span>
+        <span class="eg-hint">RSI 68+ · 300선 이격 +25% · 300선 -3% 이탈 · 매수가 -8~10%</span>
+      </summary>
+      <div class="eg-grid">
+        <div class="eg-item">
+          <b>📈 1차 분할 익절</b>
+          <span>RSI(14) <b>68 이상</b>이면 과열권 — 보유분 일부 익절. <b>70 이상</b>은 과열 경고로 추격 매수 금지.</span>
+        </div>
+        <div class="eg-item">
+          <b>🔥 추세 이격 과열</b>
+          <span>300일선 이격 <b>+25% 이상</b>이면 단기 과열 — 신규 매수 자제, 보유분 일부 정리.</span>
+        </div>
+        <div class="eg-item">
+          <b>✂️ 전제 이탈 손절</b>
+          <span>300일선 종가 <b>-3% 이하</b>로 이탈하면 상승 전제가 깨진 것 — 손절·비중 축소 검토. -5%면 더 강한 경고.</span>
+        </div>
+        <div class="eg-item">
+          <b>🛡️ 기계적 손절선</b>
+          <span>매수 단가 대비 <b>-8%(1차) ~ -10%(마지노선)</b>. 종목 상세의 ‘매도·손절 체크’에서 지금 가격 기준 금액을 확인.</span>
+        </div>
+      </div>
+      <p class="eg-foot">종목명 아래 뱃지(📈 익절권 · 🔥 과열 · ✂️ 300선 이탈)가 위 조건에 걸린 종목입니다. 뱃지에 마우스를 올리면 근거 수치가 나옵니다. 데이터에 20일선 필드가 없어 이격·이탈은 300일선으로만 판정합니다.</p>
+    </details>
+  </section>
+
   <footer class="foot">
     <p><b>퀀트투자</b> · 멀티팩터 종목 발굴 — Yahoo Finance 실제 데이터 · 기준일 <span id="footAsOf">—</span></p>
     <p class="muted">표시된 수치는 정보 제공용이며 투자 권유가 아닙니다. 투자 판단과 책임은 본인에게 있습니다.</p>
@@ -239,6 +268,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="./app.js?v=5"></script>
+<script src="./app.js?v=6"></script>
 </body>
 </html>
