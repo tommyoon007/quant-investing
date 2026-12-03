@@ -49,6 +49,7 @@
     all: {
       desc: '전 팩터 백분위 종합 상위 종목. 가중치를 바꾸면 순위가 즉시 다시 매겨집니다.',
       sort: 'total',
+      weights: { quality: 40, momentum: 35, earnings: 25 },
       filter: () => true,
     },
     magic: {
