@@ -41,9 +41,9 @@
         (s.technical.ma300Dev ?? 99) <= 20,
     },
     surprise: {
-      desc: '최근 분기 EPS 서프라이즈 +5% 이상. 실적 모멘텀이 붙은 종목을 서프라이즈 크기순으로 봅니다.',
+      desc: '최근 분기 EPS 서프라이즈 +10% 이상. 서프라이즈 백분위가 높은 종목을 종합점수 순으로 봅니다.',
       sort: 'surprise',
-      filter: (s) => (s.earnings.epsSurprise ?? -99) >= 5,
+      filter: (s) => (s.earnings?.epsSurprise ?? -99) >= 10,
     },
     cool: {
       desc: 'RSI 40~65 + 150일선 위 — 과매수 전, 상승 추세에 있는 종목을 종합점수순으로 봅니다.',
@@ -212,7 +212,10 @@
       case 'rsi': return s.technical?.rsi14;
       case 'pe': { const p = s.quality?.peTrailing; return p > 0 ? p : null; }
       case 'marketCap': return s.marketCap;
-      case 'surprise': return s.earnings?.epsSurprise;
+      case 'surprise': {
+        const p = s.pcts?.['earnings.epsSurprise'];
+        return isNum(p) ? p : s.earnings?.epsSurprise;
+      }
       case 'price': return s.technical?.price;
       case 'roe': return s.quality?.roe;
       case 'ma150Dev': return s.technical?.ma150Dev;
@@ -243,6 +246,7 @@
       if (na && nb) return (totalScore(b) ?? 0) - (totalScore(a) ?? 0);
       if (na) return 1;  // null 은 항상 뒤로
       if (nb) return -1;
+      if (va === vb) return (totalScore(b) ?? 0) - (totalScore(a) ?? 0);  // 동점은 종합점수 순
       return (va - vb) * dir;
     });
     state.rows = rows;
