@@ -83,8 +83,8 @@
   const state = {
     data: null,
     stocks: [],
-    weights: { ...WPRESETS.default },
-    preset: 'all',
+    weights: { ...WPRESETS.lead },
+    preset: 'lead',
     sector: '',
     cap: '',
     search: '',
@@ -181,7 +181,7 @@
       state.stocks = data.stocks || [];
       initMeta();
       buildSectorOptions();
-      applyPreset('all', false);
+      applyPreset('lead', false);
       state.sort = 'total';
       $('#sortSelect').value = 'total';
       render();
@@ -194,7 +194,7 @@
         if (cached) {
           const data = await cached.json();
           state.data = data; state.stocks = data.stocks || [];
-          initMeta(); buildSectorOptions(); applyPreset('all', false); render();
+          initMeta(); buildSectorOptions(); applyPreset('lead', false); render();
           toast('오프라인 캐시 데이터를 표시합니다');
           return;
         }
@@ -999,7 +999,7 @@
     $('#searchInput').value = '';
     $('#sectorSelect').value = '';
     $('#capSelect').value = '';
-    applyPreset('all');
+    applyPreset('lead');
   }
 
   let toastTimer;

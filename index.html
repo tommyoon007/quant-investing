@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="퀀트투자">
-<link rel="stylesheet" href="./styles.css?v=6">
+<link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
@@ -94,8 +94,8 @@
       </div>
       <div class="weights-actions">
         <div class="wpresets" role="group" aria-label="가중치 프리셋">
-          <button class="chip-btn lead-chip" data-wpreset="lead" aria-pressed="false" title="퀄리티 25 · 모멘텀 35 · 어닝 40 + 한박자 선행 필터">🎯 선행형 25·35·40</button>
-          <button class="chip-btn" data-wpreset="default" aria-pressed="true">기본 40·35·25</button>
+          <button class="chip-btn lead-chip" data-wpreset="lead" aria-pressed="true" title="퀄리티 25 · 모멘텀 35 · 어닝 40 + 한박자 선행 필터">🎯 선행형 25·35·40</button>
+          <button class="chip-btn" data-wpreset="default" aria-pressed="false">기본 40·35·25</button>
           <button class="chip-btn" data-wpreset="balanced">균형</button>
           <button class="chip-btn" data-wpreset="quality">퀄리티</button>
           <button class="chip-btn" data-wpreset="momentum">모멘텀</button>
@@ -106,8 +106,8 @@
     <div class="sliders">
       <div class="slider-row" data-f="quality">
         <div class="slider-label"><i class="fdot q"></i><span>퀄리티·저평가</span><em>ROE·ROIC·FCF·PER·EV/EBITDA</em></div>
-        <input type="range" min="0" max="100" step="5" value="40" aria-label="퀄리티 저평가 가중치">
-        <output class="slider-val">40%</output>
+        <input type="range" min="0" max="100" step="5" value="25" aria-label="퀄리티 저평가 가중치">
+        <output class="slider-val">25%</output>
       </div>
       <div class="slider-row" data-f="momentum">
         <div class="slider-label"><i class="fdot m"></i><span>모멘텀·이평선</span><em>1·3·6·12개월 수익률, 150·300일선</em></div>
@@ -116,8 +116,8 @@
       </div>
       <div class="slider-row" data-f="earnings">
         <div class="slider-label"><i class="fdot e"></i><span>어닝 서프라이즈</span><em>EPS 서프라이즈·매출/순익 성장·목표가</em></div>
-        <input type="range" min="0" max="100" step="5" value="25" aria-label="어닝 서프라이즈 가중치">
-        <output class="slider-val">25%</output>
+        <input type="range" min="0" max="100" step="5" value="40" aria-label="어닝 서프라이즈 가중치">
+        <output class="slider-val">40%</output>
       </div>
     </div>
   </section>
@@ -125,7 +125,7 @@
   <!-- 프리셋 + 필터 -->
   <section class="controls" aria-label="프리셋과 필터">
     <!-- 원클릭 선행 세팅 -->
-    <button class="preset lead-cta" data-preset="lead" type="button" aria-pressed="false">
+    <button class="preset lead-cta active" data-preset="lead" type="button" aria-pressed="true">
       <span class="lc-ico" aria-hidden="true">🎯</span>
       <span class="lc-body">
         <span class="lc-title">한박자 선행</span>
@@ -135,13 +135,13 @@
       <span class="lc-on">적용 중</span>
     </button>
     <div class="preset-tabs" role="tablist" aria-label="빠른 프리셋">
-      <button class="preset active" data-preset="all" role="tab" aria-selected="true"><span>🏆</span>멀티팩터 TOP</button>
+      <button class="preset" data-preset="all" role="tab" aria-selected="false"><span>🏆</span>멀티팩터 TOP</button>
       <button class="preset" data-preset="magic" role="tab" aria-selected="false"><span>💎</span>마법공식 저평가</button>
       <button class="preset" data-preset="ma" role="tab" aria-selected="false"><span>📈</span>150·300선 돌파·지지</button>
       <button class="preset" data-preset="surprise" role="tab" aria-selected="false"><span>🚀</span>어닝 서프라이즈</button>
       <button class="preset" data-preset="cool" role="tab" aria-selected="false"><span>⚡</span>과열 전 (RSI 40~65)</button>
     </div>
-    <p class="preset-desc" id="presetDesc">전 팩터 백분위 종합 상위 종목.</p>
+    <p class="preset-desc" id="presetDesc">한박자 선행 세팅 — 어닝 서프라이즈 40% 가중. 실적은 이미 예상을 웃돌았는데 주가는 아직 과열 전(RSI 40~65) · 300일선 위나 정배열 초입인 종목만. 1년 100% 이상 이미 급등한 종목은 제외합니다.</p>
     <div class="filterbar">
       <label class="search">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -268,6 +268,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="./app.js?v=6"></script>
+<script src="./app.js?v=7"></script>
 </body>
 </html>
