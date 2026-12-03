@@ -53,9 +53,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 내비게이션: 네트워크 우선, 오프라인이면 캐시된 index
+  // GitHub Pages가 HTML에 max-age=600을 주므로, HTTP 캐시를 건너뛰고 새 index를 받아
+  // ?v= 쿼리가 붙은 최신 CSS/JS로 즉시 이어지게 한다.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
     );
     return;
