@@ -1,0 +1,19 @@
+{
+  "name": "퀀트투자 · 멀티팩터 종목 발굴",
+  "short_name": "퀀트투자",
+  "description": "퀄리티·저평가, 모멘텀·150·300일선, 어닝 서프라이즈를 한 화면에서 보는 미국 대형주 멀티팩터 스크리너.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#05080f",
+  "theme_color": "#070b18",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
