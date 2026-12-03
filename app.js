@@ -153,6 +153,8 @@
     $('#asOfPill').innerHTML = `<span class="dot live"></span><span>기준일 <b>${esc(m.as_of || '—')}</b></span>`;
     $('#genPill').textContent = `갱신 ${(m.generated_at || '—').replace(' KST', '')}`;
     document.title = `퀀트투자 · 멀티팩터 종목 발굴 (${m.as_of || ''})`;
+    const fa = document.getElementById('footAsOf');
+    if (fa) fa.textContent = m.as_of || '—';
 
     const leaders = m.leaders || {};
     $$('.leader-card').forEach((card) => {
@@ -525,7 +527,7 @@
         <canvas id="radarCanvas"></canvas>
       </div>
       <div class="m-panel">
-        <h3>1년 가격 흐름 <span class="hint">주봉 종가</span></h3>
+        <h3>1년 가격 흐름 <span class="hint">일봉 종가</span></h3>
         <canvas id="sparkCanvas"></canvas>
         <div class="spark-meta"><span>52주 최고 $${fmt(t.high52)}</span><span>52주 최저 $${fmt(t.low52)}</span></div>
         <div class="spark-meta"><span>고점 대비 ${fmtPct(t.fromHigh52)}</span><span>시총 ${fmtCap(s.marketCap)}</span></div>

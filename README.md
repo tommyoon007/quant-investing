@@ -4,7 +4,7 @@
 횡단면 백분위 채점하고, 가중치를 직접 조절해 실시간으로 순위를 다시 매기는 PWA 스크리너입니다.
 
 - 앱: https://tommyoon007.github.io/quant-investing/
-- 데이터: `data/quant_data.json` (Yahoo Finance 실제 시세·재무 데이터, 매 거래일 GitHub Actions 자동 갱신)
+- 데이터: `data/quant_data.json` (Yahoo Finance 실제 시세·재무 데이터, 기준일 표기)
 - 홈 화면에 추가하면 오프라인에서도 마지막 데이터로 열립니다. (service worker)
 
 ## 화면
@@ -55,13 +55,19 @@ service-worker.js   앱 셸 + 데이터 오프라인 캐시
 icons/              홈 화면 아이콘
 data/quant_data.json  수집·계산 결과 (앱이 읽는 유일한 데이터)
 scripts/collect.py    수집·지표 계산·백분위 점수 파이프라인
-.github/workflows/update-quant.yml  매 거래일 자동 갱신
+scripts/github-workflow-update-quant.yml  매 거래일 자동 갱신 워크플로 (.github/workflows/ 로 옮기면 동작)
 ```
 
 ## 배포
 
 GitHub Pages(브랜치 `main`, 루트). `data/quant_data.json` 갱신 커밋만으로 사이트가 새 데이터를 읽습니다.
 서비스 워커 캐시 버전을 올릴 때는 `service-worker.js` 의 `VERSION` 을 변경하세요.
+
+### 자동 갱신 켜기
+
+`scripts/github-workflow-update-quant.yml` 을 `.github/workflows/update-quant.yml` 로 옮겨 커밋하면
+매 거래일 07:40 KST 에 데이터가 갱신됩니다. GitHub App 토큰에 `workflows` 권한이 없어 이 저장소에는
+아직 등록되어 있지 않습니다. (웹 편집기에서 파일을 옮기거나, Actions 쓰기 권한을 준 토큰으로 푸시)
 
 ## 주의
 
