@@ -1,5 +1,5 @@
 /* 퀀트투자 PWA 서비스워커 — 앱 셸 캐시 + 데이터 오프라인 폴백 */
-const VERSION = 'quant-v4';
+const VERSION = 'quant-v5';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 const SHELL = [
@@ -61,17 +61,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 앱 셸: 캐시 우선 + 백그라운드 갱신
+  // 앱 셸: 네트워크 우선, 실패(오프라인) 시에만 캐시 폴백 → 수정 배포가 즉시 반영됨
   event.respondWith(
-    caches.match(req).then((hit) => {
-      const network = fetch(req)
-        .then((res) => {
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
           const copy = res.clone();
           caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => hit);
-      return hit || network;
-    })
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req).then((hit) =>
+          hit ||
+          caches.match(new URL(req.url).pathname) ||
+          caches.match('./index.html')
+        )
+      )
   );
 });
