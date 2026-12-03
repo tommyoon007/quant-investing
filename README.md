@@ -55,7 +55,7 @@ service-worker.js   앱 셸 + 데이터 오프라인 캐시
 icons/              홈 화면 아이콘
 data/quant_data.json  수집·계산 결과 (앱이 읽는 유일한 데이터)
 scripts/collect.py    수집·지표 계산·백분위 점수 파이프라인
-scripts/github-workflow-update-quant.yml  매 거래일 자동 갱신 워크플로 (.github/workflows/ 로 옮기면 동작)
+scripts/github-workflow-update-quant.yml  자동 갱신 워크플로 백업 사본 (실제 동작은 .github/workflows/update-quant.yml)
 ```
 
 ## 배포
@@ -63,11 +63,11 @@ scripts/github-workflow-update-quant.yml  매 거래일 자동 갱신 워크플�
 GitHub Pages(브랜치 `main`, 루트). `data/quant_data.json` 갱신 커밋만으로 사이트가 새 데이터를 읽습니다.
 서비스 워커 캐시 버전을 올릴 때는 `service-worker.js` 의 `VERSION` 을 변경하세요.
 
-### 자동 갱신 켜기
+### 자동 갱신
 
-`scripts/github-workflow-update-quant.yml` 을 `.github/workflows/update-quant.yml` 로 옮겨 커밋하면
-매 거래일 07:40 KST 에 데이터가 갱신됩니다. GitHub App 토큰에 `workflows` 권한이 없어 이 저장소에는
-아직 등록되어 있지 않습니다. (웹 편집기에서 파일을 옮기거나, Actions 쓰기 권한을 준 토큰으로 푸시)
+`.github/workflows/update-quant.yml` 이 등록되어 있어 매 거래일(화~토) 07:40 KST 에 데이터가 자동으로
+갱신됩니다. 수동으로 돌리려면 Actions 탭에서 `퀀트 데이터 갱신` → `Run workflow` 를 누르세요.
+`scripts/github-workflow-update-quant.yml` 은 같은 워크플로의 백업 사본입니다.
 
 ## 주의
 
