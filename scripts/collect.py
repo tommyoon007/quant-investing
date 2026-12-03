@@ -428,7 +428,13 @@ def build_stock(sym: str, meta: dict, tech: dict, fund: dict) -> dict | None:
     ev_ebitda = _num(info.get("enterpriseToEbitda"))
     pb = _num(info.get("priceToBook"))
     ps = _num(info.get("priceToSalesTrailing12Months"))
-    div_yield = _num(info.get("dividendYield"))
+    # dividendYield 는 yfinance 버전에 따라 퍼센트(2.08)로 오고,
+    # trailingAnnualDividendYield 는 소수(0.021)로 온다 → 퍼센트로 통일
+    ty = _num(info.get("trailingAnnualDividendYield"))
+    if ty is not None:
+        div_yield = round(ty * 100, 2)
+    else:
+        div_yield = _num(info.get("dividendYield"))
     beta = _num(info.get("beta"))
     tgt = _num(info.get("targetMeanPrice"))
     target_upside = ((tgt / price - 1) * 100) if (tgt and price) else None
@@ -481,7 +487,7 @@ def build_stock(sym: str, meta: dict, tech: dict, fund: dict) -> dict | None:
             "targetUpside": round(target_upside, 2) if target_upside is not None else None,
         },
         "extra": {
-            "dividendYield": pct(div_yield),
+            "dividendYield": div_yield,
             "beta": round(beta, 2) if beta else None,
             "avgVolume": _num(info.get("averageVolume")),
             "employees": _num(info.get("fullTimeEmployees")),
