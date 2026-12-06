@@ -49,13 +49,13 @@
   const supCls = (v) => (isNum(v) && v >= 0 && v <= 10 ? ' z' : '');
 
   /* ───────────── 가장 가까운 핵심 이평선 ─────────────
-     일봉 150일·300일, 주봉 150주 중 현재가와 이격이 가장 작은 선을 고른다.
-     근접도(%) = 100 - |이격| (0~100) — 선에 딱 붙으면 100%, ±10% 떨어지면 90%.
-     (300주선은 데이터에 없어 세 개 중에서 고른다) */
+     일봉 150일·300일, 주봉 150주·300주 중 현재가와 이격이 가장 작은 선을 고른다.
+     근접도(%) = 100 - |이격| (0~100) — 선에 딱 붙으면 100%, ±10% 떨어지면 90%. */
   const MA_LINES = [
     ['ma150Dev', '150일', '일봉 150일선'],
     ['ma300Dev', '300일', '일봉 300일선'],
     ['w150Dev', '150주', '주봉 150주선'],
+    ['w300Dev', '300주', '주봉 300주선'],
   ];
 
   function nearestMA(t) {
@@ -503,6 +503,7 @@
         ${chipHTML('150선', fmtPct(t.ma150Dev), supCls(t.ma150Dev), '150일선 대비 이격 — 0~+10%는 지지 구간')}
         ${chipHTML('300선', fmtPct(t.ma300Dev), supCls(t.ma300Dev), '300일선 대비 이격 — 0~+10%는 지지 구간')}
         ${chipHTML('주150', fmtPct(t.w150Dev), supCls(t.w150Dev), '150주선 대비 이격 — 0~+10%는 지지 구간')}
+        ${chipHTML('주300', fmtPct(t.w300Dev), supCls(t.w300Dev), '300주선 대비 이격 — 0~+10%는 지지 구간')}
       </div>
       ${sigLine(s, 'qc-exits')}
     </article>`;
@@ -914,6 +915,7 @@
           ${maRow('일봉 150일선', t.ma150, t.ma150Dev, t.above150)}
           ${maRow('일봉 300일선', t.ma300, t.ma300Dev, t.above300)}
           ${maRow('주봉 150주선', t.w150, t.w150Dev, t.aboveW150)}
+          ${maRow('주봉 300주선', t.w300, t.w300Dev, t.aboveW300)}
         </div>
         <div class="metrics" style="margin-top:10px">
           ${metric('1개월', fmtPct(t.ret1m), 'technical.ret1m')}

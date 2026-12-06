@@ -250,7 +250,49 @@ def download_prices(tickers: list[str]) -> pd.DataFrame:
     return full
 
 
-def calc_technicals(sub: pd.DataFrame) -> dict | None:
+def download_weekly(tickers: list[str]) -> dict[str, pd.Series]:
+    """주봉 종가 10년치(약 520주) — 150주·300주선 계산용. {ticker: 주봉 종가 Series}"""
+    frames: list[pd.DataFrame] = []
+    chunk = 50
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        for attempt in range(3):
+            try:
+                df = yf.download(part, period="10y", interval="1wk", group_by="ticker",
+                                 threads=True, progress=False, auto_adjust=True)
+                if isinstance(df.columns, pd.MultiIndex):
+                    frames.append(df)
+                elif len(part) == 1:
+                    frames.append(pd.concat({part[0]: df}, axis=1))
+                break
+            except Exception as e:
+                print(f"[weekly] {i}~ 실패 ({attempt+1}/3): {str(e)[:120]}", flush=True)
+                time.sleep(2 * (attempt + 1))
+        print(f"[weekly] {min(i+chunk, len(tickers))}/{len(tickers)}", flush=True)
+
+    out: dict[str, pd.Series] = {}
+    for df in frames:
+        if not isinstance(df.columns, pd.MultiIndex):
+            continue
+        for sym in set(df.columns.get_level_values(0)):
+            try:
+                block = df[sym]
+                if "Close" not in block.columns:
+                    continue
+                s = block["Close"].dropna()
+            except Exception:
+                continue
+            if not len(s):
+                continue
+            if sym in out:
+                s = pd.concat([out[sym], s])
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+            out[sym] = s
+    print(f"[weekly] 주봉 수집 {len(out)} 종목", flush=True)
+    return out
+
+
+def calc_technicals(sub: pd.DataFrame, wk_close: pd.Series | None = None) -> dict | None:
     try:
         close = sub["Close"].dropna()
         high = sub["High"].reindex(close.index).ffill()
@@ -262,12 +304,16 @@ def calc_technicals(sub: pd.DataFrame) -> dict | None:
     price = float(close.iloc[-1])
     ma150, ma300 = sma(close, 150), sma(close, 300)
 
-    # 주봉(금요일 종가 기준) 150주선
+    # 주봉 150주·300주선 — 10년 주봉(약 520주)을 우선 쓰고, 없으면 일봉을 주봉으로 리샘플
+    w150 = w300 = None
     try:
-        wk = close.resample("W-FRI").last().dropna()
+        wk = wk_close.dropna() if wk_close is not None else pd.Series(dtype=float)
+        if len(wk) < 30:
+            wk = close.resample("W-FRI").last().dropna()
         w150 = sma(wk, 150)
+        w300 = sma(wk, 300)
     except Exception:
-        w150 = None
+        w150 = w300 = None
 
     r1, r3, r6, r12 = (pct_ret(close, 21), pct_ret(close, 63),
                        pct_ret(close, 126), pct_ret(close, 252))
@@ -302,9 +348,12 @@ def calc_technicals(sub: pd.DataFrame) -> dict | None:
         "ma300Dev": round((price / ma300 - 1) * 100, 2) if ma300 else None,
         "w150": round(w150, 2) if w150 else None,
         "w150Dev": round((price / w150 - 1) * 100, 2) if w150 else None,
+        "w300": round(w300, 2) if w300 else None,
+        "w300Dev": round((price / w300 - 1) * 100, 2) if w300 else None,
         "above150": bool(ma150 and price > ma150),
         "above300": bool(ma300 and price > ma300),
         "aboveW150": bool(w150 and price > w150),
+        "aboveW300": bool(w300 and price > w300),
         "goldenAlign": bool(ma150 and ma300 and ma150 > ma300),
         "rsi14": round(rsi(close), 1) if rsi(close) is not None else None,
         "stochK": round(k, 1) if k is not None else None,
@@ -576,6 +625,7 @@ def main() -> int:
     print(f"[collect] 대상 {len(tickers)} 종목", flush=True)
 
     px = download_prices(tickers)
+    wk_px = download_weekly(tickers)
     avail_tickers = set(px.columns.get_level_values(0)) if isinstance(px.columns, pd.MultiIndex) else set()
     missing = [t for t in tickers if t not in avail_tickers]
     print(f"[prices] 수집 {len(avail_tickers)} / 누락 {len(missing)}: {missing[:15]}", flush=True)
@@ -585,7 +635,7 @@ def main() -> int:
         if sym not in avail_tickers:
             continue
         try:
-            tech = calc_technicals(px[sym])
+            tech = calc_technicals(px[sym], wk_px.get(sym))
         except Exception as e:
             print(f"[tech] {sym} 실패: {str(e)[:100]}", flush=True)
             tech = None
@@ -643,6 +693,7 @@ def main() -> int:
             "universe": len(uni),
             "count": len(stocks),
             "withFundamentals": sum(1 for s in stocks if any(v is not None for v in s["quality"].values())),
+            "withW300": sum(1 for s in stocks if s["technical"].get("w300Dev") is not None),
             "missing": missing,
             "weightsDefault": {"quality": 40, "momentum": 35, "earnings": 25},
             "leaders": leaders,
