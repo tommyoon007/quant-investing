@@ -474,8 +474,8 @@
     const avg = rows.length ? rows.reduce((a, s) => a + (totalScore(s) ?? 0), 0) / rows.length : null;
     $('#heroStats').innerHTML = [
       { k: '타점 안', v: rows.length, s: '종목', c: 'accent' },
-      { k: '▲ 반등', v: nUp, s: '지금부터', c: 'up' },
-      { k: '▼ 조정중', v: rows.length - nUp, s: '조금 더', c: 'down' },
+      { k: '▲ 반등', v: nUp, s: '종목', c: 'up' },
+      { k: '▼ 조정중', v: rows.length - nUp, s: '종목', c: 'down' },
       { k: '평균 종합', v: fmtScore(avg), s: '점', c: '' },
     ].map((x) => `<div class="hstat ${x.c}"><span class="k">${esc(x.k)}</span><span class="v">${esc(x.v)}<small>${esc(x.s)}</small></span></div>`).join('');
 
