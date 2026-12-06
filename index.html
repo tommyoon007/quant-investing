@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070b18">
-<meta name="description" content="퀄리티·저평가, 모멘텀·150·300일선, 어닝 서프라이즈를 한 화면에서 — 미국 대형주 멀티팩터 스크리너.">
-<title>퀀트투자 · 멀티팩터 종목 발굴</title>
+<meta name="description" content="지금 투자하기 좋은 미국 대형주를 매수 타점·선행 TOP·전체 스크리너로 나눠 보여 드립니다. ▲/▼ 삼각형으로 투자 시점의 방향까지 한눈에.">
+<title>퀀트투자 · 지금 살 자리</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="퀀트투자">
-<link rel="stylesheet" href="./styles.css?v=8">
+<link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span></div>
@@ -37,7 +37,7 @@
       </div>
       <div class="brand-text">
         <h1>퀀트투자</h1>
-        <p>멀티팩터 종목 발굴</p>
+        <p>지금 살 자리만 골라 보여 드려요</p>
       </div>
     </div>
     <div class="topbar-meta">
@@ -51,48 +51,112 @@
 </header>
 
 <main class="wrap">
-  <!-- 대시보드 -->
-  <section class="dash" aria-label="대시보드">
-    <article class="card stat-card">
-      <div class="card-head"><span class="eyebrow">스크리닝 유니버스</span><span class="chip tiny" id="universeChip">—</span></div>
-      <div class="stat-main"><span id="statCount">—</span><small>종목</small></div>
-      <p class="stat-sub">S&amp;P 500 · Nasdaq-100 · AI·반도체·비트코인 관련주</p>
-      <div class="stat-foot">
-        <div><span class="k">기준일</span><b id="statAsOf">—</b></div>
-        <div><span class="k">갱신</span><b id="statGen">—</b></div>
-      </div>
-    </article>
-    <button class="card leader-card" data-factor="quality" type="button">
-      <div class="card-head"><span class="eyebrow"><i class="fdot q"></i>퀄리티·저평가 1위</span><span class="score-pill q" data-score>—</span></div>
-      <div class="leader-ticker" data-ticker>—</div>
-      <div class="leader-name" data-name>—</div>
-      <div class="leader-metrics" data-metrics></div>
-      <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+  <nav class="vtabs" id="vtabs" role="tablist" aria-label="화면 전환">
+    <button class="vtab is-active" type="button" data-view="buy" role="tab" aria-selected="true">
+      <span class="vt-ico">🟢</span><span class="vt-t">매수 타점</span><i class="vt-n" id="nBuy">—</i>
     </button>
-    <button class="card leader-card" data-factor="momentum" type="button">
-      <div class="card-head"><span class="eyebrow"><i class="fdot m"></i>모멘텀 1위</span><span class="score-pill m" data-score>—</span></div>
-      <div class="leader-ticker" data-ticker>—</div>
-      <div class="leader-name" data-name>—</div>
-      <div class="leader-metrics" data-metrics></div>
-      <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+    <button class="vtab" type="button" data-view="top" role="tab" aria-selected="false">
+      <span class="vt-ico">⭐</span><span class="vt-t">선행 TOP</span><i class="vt-n" id="nTop">—</i>
     </button>
-    <button class="card leader-card" data-factor="earnings" type="button">
-      <div class="card-head"><span class="eyebrow"><i class="fdot e"></i>어닝 서프라이즈 1위</span><span class="score-pill e" data-score>—</span></div>
-      <div class="leader-ticker" data-ticker>—</div>
-      <div class="leader-name" data-name>—</div>
-      <div class="leader-metrics" data-metrics></div>
-      <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+    <button class="vtab" type="button" data-view="screen" role="tab" aria-selected="false">
+      <span class="vt-ico">🔍</span><span class="vt-t">전체 스크리너</span><i class="vt-n" id="nAll">—</i>
     </button>
-  </section>
+  </nav>
 
-  <!-- 가중치 -->
-  <section class="card weights" aria-label="팩터 가중치 조절">
-    <div class="weights-head">
-      <div>
-        <h2>팩터 가중치</h2>
-        <p>슬라이더를 움직이면 100점 만점 종합 순위가 실시간으로 다시 계산됩니다.</p>
+  <p class="legend">
+    <b class="up">▲</b> 반등·타점접근 — 지금 타점으로 다가오는 중
+    <span class="sep">·</span>
+    <b class="down">▼</b> 조정중·멀어짐 — 아직 눌림이나 과열이 진행 중
+  </p>
+
+  <!-- ① 매수 타점 -->
+  <div id="viewBuy">
+    <section class="card hero" aria-label="매수 타점 요약">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">🟢 지금 매수 타점</span>
+          <h2><span id="buyCount">—</span>종목이 지금 타점 안에 있습니다</h2>
+          <p class="hero-sub">실적은 먼저 터졌는데 주가는 아직 과열 전 — 한박자 선행 + RSI 40~53 + 300일선 이격 0~+10%. 종합점수 높은 순입니다.</p>
+        </div>
+        <div class="hero-stats" id="heroStats"></div>
       </div>
-      <div class="weights-actions">
+      <details class="hero-crit">
+        <summary>타점·삼각형 기준 보기</summary>
+        <div class="crit-list">
+          <span>🟢 타점 안: 한박자 선행 + RSI 40~53 + 300일선 이격 0~+10%</span>
+          <span>▲ 반등: 타점 안에서 2~3일 흐름이 위로 돌 때 (MACD 개선 포함)</span>
+          <span>▼ 조정중: 타점 안이지만 아직 눌림이 이어질 때</span>
+          <span>▲ 타점접근: 타점 밖(과열·이탈)에서 타점 쪽으로 5일째 다가오는 중</span>
+          <span>▼ 멀어짐: 타점에서 더 과열되거나 더 떨어져 멀어지는 중</span>
+        </div>
+      </details>
+    </section>
+    <div class="stock-grid" id="buyGrid"></div>
+  </div>
+
+  <!-- ② 선행 TOP -->
+  <div id="viewTop" hidden>
+    <section class="card hero compact" aria-label="선행 TOP 요약">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">⭐ 한박자 선행 TOP</span>
+          <h2>실적은 터졌고 주가는 아직 초입</h2>
+          <p class="hero-sub">한박자 선행 조건을 통과한 <b id="topTotal">—</b>종목을 종합점수 순으로 봅니다. 삼각형이 ▲면 지금 타점으로 오는 중, ▼면 아직 조정·과열 진행 중입니다.</p>
+        </div>
+      </div>
+    </section>
+    <div class="stock-grid" id="topGrid"></div>
+    <button class="more-btn" id="topMore" type="button" hidden></button>
+  </div>
+
+  <!-- ③ 전체 스크리너 -->
+  <div id="viewScreen" hidden>
+    <section class="card screen-controls" aria-label="프리셋과 필터">
+      <div class="preset-tabs" role="tablist" aria-label="빠른 프리셋">
+        <button class="preset" data-preset="lead" role="tab" aria-selected="true"><span>🎯</span>한박자 선행</button>
+        <button class="preset" data-preset="all" role="tab" aria-selected="false"><span>🏆</span>멀티팩터 TOP</button>
+        <button class="preset" data-preset="magic" role="tab" aria-selected="false"><span>💎</span>마법공식 저평가</button>
+        <button class="preset" data-preset="ma" role="tab" aria-selected="false"><span>📈</span>150·300선 돌파·지지</button>
+        <button class="preset" data-preset="surprise" role="tab" aria-selected="false"><span>🚀</span>어닝 서프라이즈</button>
+        <button class="preset" data-preset="cool" role="tab" aria-selected="false"><span>⚡</span>과열 전 (RSI 40~65)</button>
+      </div>
+      <p class="preset-desc" id="presetDesc">한박자 선행 세팅 — 어닝 서프라이즈 40% 가중. 실적은 이미 예상을 웃돌았는데 주가는 아직 과열 전인 종목만 봅니다.</p>
+      <div class="filterbar">
+        <label class="search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="searchInput" placeholder="티커 · 종목명 검색" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="select"><span>섹터</span><select id="sectorSelect"><option value="">전체</option></select></label>
+        <label class="select"><span>시총</span>
+          <select id="capSelect">
+            <option value="">전체</option>
+            <option value="200">$200B 이상</option>
+            <option value="100">$100B ~ $200B</option>
+            <option value="20">$20B ~ $100B</option>
+            <option value="0">$20B 미만</option>
+          </select>
+        </label>
+        <label class="select"><span>정렬</span>
+          <select id="sortSelect">
+            <option value="total">종합점수</option>
+            <option value="quality">퀄리티</option>
+            <option value="momentum">모멘텀</option>
+            <option value="earnings">어닝</option>
+            <option value="ret12m">1년 수익률</option>
+            <option value="rsi">RSI</option>
+            <option value="pe">PER</option>
+            <option value="marketCap">시총</option>
+            <option value="surprise">EPS 서프라이즈</option>
+          </select>
+        </label>
+        <button class="btn csv-btn" id="csvBtn" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
+          CSV
+        </button>
+      </div>
+
+      <details class="weights-panel" id="weightsPanel">
+        <summary>⚖️ 가중치 조절 <span class="w-summary" id="wSummary">퀄리티 25 · 모멘텀 35 · 어닝 40</span></summary>
         <div class="wpresets" role="group" aria-label="가중치 프리셋">
           <button class="chip-btn lead-chip" data-wpreset="lead" aria-pressed="true" title="퀄리티 25 · 모멘텀 35 · 어닝 40 + 한박자 선행 필터">🎯 선행형 25·35·40</button>
           <button class="chip-btn" data-wpreset="default" aria-pressed="false">기본 40·35·25</button>
@@ -101,127 +165,68 @@
           <button class="chip-btn" data-wpreset="momentum">모멘텀</button>
           <button class="chip-btn" data-wpreset="earnings">어닝</button>
         </div>
-      </div>
-    </div>
-    <div class="sliders">
-      <div class="slider-row" data-f="quality">
-        <div class="slider-label"><i class="fdot q"></i><span>퀄리티·저평가</span><em>ROE·ROIC·FCF·PER·EV/EBITDA</em></div>
-        <input type="range" min="0" max="100" step="5" value="25" aria-label="퀄리티 저평가 가중치">
-        <output class="slider-val">25%</output>
-      </div>
-      <div class="slider-row" data-f="momentum">
-        <div class="slider-label"><i class="fdot m"></i><span>모멘텀·이평선</span><em>1·3·6·12개월 수익률, 150·300일선</em></div>
-        <input type="range" min="0" max="100" step="5" value="35" aria-label="모멘텀 이평선 가중치">
-        <output class="slider-val">35%</output>
-      </div>
-      <div class="slider-row" data-f="earnings">
-        <div class="slider-label"><i class="fdot e"></i><span>어닝 서프라이즈</span><em>EPS 서프라이즈·매출/순익 성장·목표가</em></div>
-        <input type="range" min="0" max="100" step="5" value="40" aria-label="어닝 서프라이즈 가중치">
-        <output class="slider-val">40%</output>
-      </div>
-    </div>
-  </section>
+        <div class="sliders">
+          <div class="slider-row" data-f="quality">
+            <div class="slider-label"><i class="fdot q"></i><span>퀄리티·저평가</span><em>ROE·ROIC·FCF·PER·EV/EBITDA</em></div>
+            <input type="range" min="0" max="100" step="5" value="25" aria-label="퀄리티 저평가 가중치">
+            <output class="slider-val">25%</output>
+          </div>
+          <div class="slider-row" data-f="momentum">
+            <div class="slider-label"><i class="fdot m"></i><span>모멘텀·이평선</span><em>1·3·6·12개월 수익률, 150·300일선</em></div>
+            <input type="range" min="0" max="100" step="5" value="35" aria-label="모멘텀 이평선 가중치">
+            <output class="slider-val">35%</output>
+          </div>
+          <div class="slider-row" data-f="earnings">
+            <div class="slider-label"><i class="fdot e"></i><span>어닝 서프라이즈</span><em>EPS 서프라이즈·매출/순익 성장·목표가</em></div>
+            <input type="range" min="0" max="100" step="5" value="40" aria-label="어닝 서프라이즈 가중치">
+            <output class="slider-val">40%</output>
+          </div>
+        </div>
+      </details>
+    </section>
 
-  <!-- 프리셋 + 필터 -->
-  <section class="controls" aria-label="프리셋과 필터">
-    <!-- 원클릭 선행 세팅 -->
-    <button class="preset lead-cta active" data-preset="lead" type="button" aria-pressed="true">
-      <span class="lc-ico" aria-hidden="true">🎯</span>
-      <span class="lc-body">
-        <span class="lc-title">한박자 선행</span>
-        <span class="lc-sub">실적은 먼저 터졌는데, 주가는 아직 과열 전 초입</span>
-      </span>
-      <span class="lc-badge">원클릭</span>
-      <span class="lc-on">적용 중</span>
-    </button>
-    <div class="preset-tabs" role="tablist" aria-label="빠른 프리셋">
-      <button class="preset" data-preset="all" role="tab" aria-selected="false"><span>🏆</span>멀티팩터 TOP</button>
-      <button class="preset" data-preset="magic" role="tab" aria-selected="false"><span>💎</span>마법공식 저평가</button>
-      <button class="preset" data-preset="ma" role="tab" aria-selected="false"><span>📈</span>150·300선 돌파·지지</button>
-      <button class="preset" data-preset="surprise" role="tab" aria-selected="false"><span>🚀</span>어닝 서프라이즈</button>
-      <button class="preset" data-preset="cool" role="tab" aria-selected="false"><span>⚡</span>과열 전 (RSI 40~65)</button>
-    </div>
-    <p class="preset-desc" id="presetDesc">한박자 선행 세팅 — 어닝 서프라이즈 40% 가중. 실적은 이미 예상을 웃돌았는데 주가는 아직 과열 전(RSI 40~65) · 300일선 위나 정배열 초입인 종목만. 1년 100% 이상 이미 급등한 종목은 제외합니다.</p>
-    <div class="filterbar">
-      <label class="search">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="searchInput" placeholder="티커 · 종목명 검색" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="select"><span>섹터</span><select id="sectorSelect"><option value="">전체</option></select></label>
-      <label class="select"><span>시총</span>
-        <select id="capSelect">
-          <option value="">전체</option>
-          <option value="200">$200B 이상</option>
-          <option value="100">$100B ~ $200B</option>
-          <option value="20">$20B ~ $100B</option>
-          <option value="0">$20B 미만</option>
-        </select>
-      </label>
-      <label class="select"><span>정렬</span>
-        <select id="sortSelect">
-          <option value="total">종합점수</option>
-          <option value="quality">퀄리티</option>
-          <option value="momentum">모멘텀</option>
-          <option value="earnings">어닝</option>
-          <option value="ret12m">1년 수익률</option>
-          <option value="rsi">RSI</option>
-          <option value="pe">PER</option>
-          <option value="marketCap">시총</option>
-          <option value="surprise">EPS 서프라이즈</option>
-        </select>
-      </label>
-      <button class="btn csv-btn" id="csvBtn" type="button">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
-        CSV 내보내기
-      </button>
-    </div>
-  </section>
-
-  <!-- 순위표 -->
-  <section class="card table-card" aria-label="종합 순위">
-    <div class="table-head">
-      <div class="table-title">
-        <h2>종합 순위</h2>
-        <span class="count-badge" id="countBadge">—</span>
+    <section class="card table-card" aria-label="종합 순위">
+      <div class="table-head">
+        <div class="table-title">
+          <h2>종합 순위</h2>
+          <span class="count-badge" id="countBadge">—</span>
+        </div>
+        <div class="top-chip" id="topChip">👑 현재 1위 —</div>
       </div>
-      <div class="top-chip" id="topChip">👑 현재 1위 —</div>
-    </div>
-    <div class="table-scroll">
-      <table class="rank-table" id="rankTable">
-        <thead>
-          <tr>
-            <th class="c-rank">#</th>
-            <th class="c-name">종목</th>
-            <th class="c-num sortable" data-sort="total">종합</th>
-            <th class="c-score sortable" data-sort="quality">퀄리티</th>
-            <th class="c-score sortable" data-sort="momentum">모멘텀</th>
-            <th class="c-score sortable" data-sort="earnings">어닝</th>
-            <th class="c-num sortable" data-sort="price">현재가</th>
-            <th class="c-num sortable" data-sort="pe">PER</th>
-            <th class="c-num sortable" data-sort="roe">ROE</th>
-            <th class="c-num sortable" data-sort="rsi">RSI</th>
-            <th class="c-dev sortable" data-sort="ma150Dev">150일선</th>
-            <th class="c-dev sortable" data-sort="ma300Dev">300일선</th>
-          </tr>
-        </thead>
-        <tbody id="rankBody"></tbody>
-      </table>
-    </div>
-    <div class="card-list" id="rankCards"></div>
-    <div class="empty" id="emptyState" hidden>
-      <div class="empty-icon">🔍</div>
-      <p>조건에 맞는 종목이 없습니다.</p>
-      <button class="btn ghost" id="resetFilters">필터 초기화</button>
-    </div>
-    <div class="table-foot">
-      <span id="showingInfo">—</span>
-      <span class="muted">점수는 유니버스 내 횡단면 백분위(0~100)입니다.</span>
-    </div>
-  </section>
+      <div class="table-scroll">
+        <table class="rank-table" id="rankTable">
+          <thead>
+            <tr>
+              <th class="c-rank">#</th>
+              <th class="c-name">종목 · 투자 시점</th>
+              <th class="c-num sortable" data-sort="total">종합</th>
+              <th class="c-score sortable" data-sort="quality">퀄리티</th>
+              <th class="c-score sortable" data-sort="momentum">모멘텀</th>
+              <th class="c-score sortable" data-sort="earnings">어닝</th>
+              <th class="c-num sortable" data-sort="price">현재가</th>
+              <th class="c-num sortable" data-sort="pe">PER</th>
+              <th class="c-num sortable" data-sort="roe">ROE</th>
+              <th class="c-num sortable" data-sort="rsi">RSI</th>
+              <th class="c-dev sortable" data-sort="ma150Dev">150일선</th>
+              <th class="c-dev sortable" data-sort="ma300Dev">300일선</th>
+            </tr>
+          </thead>
+          <tbody id="rankBody"></tbody>
+        </table>
+      </div>
+      <div class="stock-grid in-card" id="rankCards"></div>
+      <div class="empty" id="emptyState" hidden>
+        <div class="empty-icon">🔍</div>
+        <p>조건에 맞는 종목이 없습니다.</p>
+        <button class="btn ghost" id="resetFilters">필터 초기화</button>
+      </div>
+      <div class="table-foot">
+        <span id="showingInfo">—</span>
+        <span class="muted">점수는 유니버스 내 횡단면 백분위(0~100)입니다.</span>
+      </div>
+    </section>
 
-  <!-- 매도·손절 기준 -->
-  <section class="card exit-guide" aria-label="매도 익절 손절 기준">
-    <details>
+    <details class="card exit-guide" aria-label="매도 익절 손절 기준">
       <summary>
         <span class="eg-title">✂️ 매도(익절) · 손절 기준</span>
         <span class="eg-hint">RSI 68+ · 300선 이격 +25% · 300선 -3% 이탈 · 매수가 -8~10%</span>
@@ -237,19 +242,43 @@
         </div>
         <div class="eg-item">
           <b>✂️ 전제 이탈 손절</b>
-          <span>300일선 종가 <b>-3% 이하</b>로 이탈하면 상승 전제가 깨진 것 — 손절·비중 축소 검토. -5%면 더 강한 경고.</span>
+          <span>300일선 종가 <b>-3% 이하</b>로 이탈하면 상승 전제가 깨진 것 — 손절·비중 축소 검토.</span>
         </div>
         <div class="eg-item">
           <b>🛡️ 기계적 손절선</b>
-          <span>매수 단가 대비 <b>-8%(1차) ~ -10%(마지노선)</b>. 종목 상세의 ‘매도·손절 체크’에서 지금 가격 기준 금액을 확인.</span>
+          <span>매수 단가 대비 <b>-8%(1차) ~ -10%(마지노선)</b>. 종목 상세에서 지금 가격 기준 금액을 확인.</span>
         </div>
       </div>
-      <p class="eg-foot">종목명 아래 뱃지(📈 익절권 · 🔥 과열 · ✂️ 300선 이탈)가 위 조건에 걸린 종목입니다. 뱃지에 마우스를 올리면 근거 수치가 나옵니다. 데이터에 20일선 필드가 없어 이격·이탈은 300일선으로만 판정합니다.</p>
+      <p class="eg-foot">종목명 아래 뱃지(📈 익절권 · 🔥 과열 · ✂️ 300선 이탈)가 위 조건에 걸린 종목입니다. 데이터에 20일선 필드가 없어 이격·이탈은 300일선으로만 판정합니다.</p>
     </details>
-  </section>
+
+    <section class="leaders" aria-label="팩터별 1위">
+      <button class="leader-card" data-factor="quality" type="button">
+        <div class="card-head"><span class="eyebrow"><i class="fdot q"></i>퀄리티·저평가 1위</span><span class="score-pill q" data-score>—</span></div>
+        <div class="leader-ticker" data-ticker>—</div>
+        <div class="leader-name" data-name>—</div>
+        <div class="leader-metrics" data-metrics></div>
+        <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+      </button>
+      <button class="leader-card" data-factor="momentum" type="button">
+        <div class="card-head"><span class="eyebrow"><i class="fdot m"></i>모멘텀 1위</span><span class="score-pill m" data-score>—</span></div>
+        <div class="leader-ticker" data-ticker>—</div>
+        <div class="leader-name" data-name>—</div>
+        <div class="leader-metrics" data-metrics></div>
+        <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+      </button>
+      <button class="leader-card" data-factor="earnings" type="button">
+        <div class="card-head"><span class="eyebrow"><i class="fdot e"></i>어닝 서프라이즈 1위</span><span class="score-pill e" data-score>—</span></div>
+        <div class="leader-ticker" data-ticker>—</div>
+        <div class="leader-name" data-name>—</div>
+        <div class="leader-metrics" data-metrics></div>
+        <div class="leader-foot"><span class="sector-chip" data-sector>—</span><span class="price" data-price>—</span></div>
+      </button>
+    </section>
+  </div>
 
   <footer class="foot">
-    <p><b>퀀트투자</b> · 멀티팩터 종목 발굴 — Yahoo Finance 실제 데이터 · 기준일 <span id="footAsOf">—</span></p>
+    <p><b>퀀트투자</b> · 지금 살 자리 — Yahoo Finance 실제 데이터 · 기준일 <span id="footAsOf">—</span></p>
     <p class="muted">표시된 수치는 정보 제공용이며 투자 권유가 아닙니다. 투자 판단과 책임은 본인에게 있습니다.</p>
   </footer>
 </main>
@@ -268,6 +297,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="./app.js?v=8"></script>
+<script src="./app.js?v=9"></script>
 </body>
 </html>
