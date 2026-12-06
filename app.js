@@ -48,6 +48,38 @@
   /* 0~+10% 이격 = 이평선 지지 구간 (초록 강조) */
   const supCls = (v) => (isNum(v) && v >= 0 && v <= 10 ? ' z' : '');
 
+  /* ───────────── 가장 가까운 핵심 이평선 ─────────────
+     일봉 150일·300일, 주봉 150주 중 현재가와 이격이 가장 작은 선을 고른다.
+     근접도(%) = 100 - |이격| (0~100) — 선에 딱 붙으면 100%, ±10% 떨어지면 90%.
+     (300주선은 데이터에 없어 세 개 중에서 고른다) */
+  const MA_LINES = [
+    ['ma150Dev', '150일', '일봉 150일선'],
+    ['ma300Dev', '300일', '일봉 300일선'],
+    ['w150Dev', '150주', '주봉 150주선'],
+  ];
+
+  function nearestMA(t) {
+    let best = null;
+    for (const [key, label, name] of MA_LINES) {
+      const v = t?.[key];
+      if (!isNum(v)) continue;
+      if (!best || Math.abs(v) < Math.abs(best.dev)) best = { key, label, name, dev: v };
+    }
+    if (!best) return null;
+    best.near = Math.max(0, Math.min(100, Math.round(100 - Math.abs(best.dev))));
+    return best;
+  }
+
+  /* ▲/▼ 배지 바로 옆 칩 — `300일 95%` */
+  function nearestChipHTML(t, small = false) {
+    const n = nearestMA(t);
+    if (!n) return '';
+    const tip = `가장 가까운 핵심 이평선 — ${n.name} ${fmtPct(n.dev)} · 근접도 ${n.near}%` +
+      ' (100% = 선에 딱 붙음, 이격 1%마다 1%p 낮아짐)';
+    return `<span class="sig-ma${small ? ' sm' : ''}${n.near >= 95 ? ' near' : ''}" title="${esc(tip)}">` +
+      `<i>${n.label}</i><b>${n.near}%</b></span>`;
+  }
+
   /* ───────────── 한박자 선행 필터 ─────────────
      (1) 어닝 서프라이즈 > 0%   (2) RSI 40~65 (과열 전)
      (3) 300일선 위 또는 150·300선 정배열, 300일선 이격 -12%~+20%
@@ -131,17 +163,19 @@
     return { dir: 'down', label: '멀어짐', why: `제자리에서 조금씩 밀림 — ${tail}`, inZone: false };
   }
 
-  function signalHTML(sig, small = false) {
+  function signalHTML(sig, small = false, t = null) {
     if (!sig) return '';
     const up = sig.dir === 'up';
     const tri = up ? '▲' : '▼';
+    const ma = nearestChipHTML(t, small);
     if (!small) {
       return `<div class="sig-row">
         <span class="sig-big ${up ? 'up' : 'down'}" title="${esc(sig.why)}"><span class="tri">${tri}</span><span class="lb">${esc(sig.label)}</span></span>
+        ${ma}
         <span class="sig-why">${esc(sig.why)}</span>
       </div>`;
     }
-    return `<span class="sig-inline ${up ? 'up' : 'down'}" title="${esc(sig.why)}">${tri} ${esc(sig.label)}</span>`;
+    return `<span class="sig-inline ${up ? 'up' : 'down'}" title="${esc(sig.why)}">${tri} ${esc(sig.label)}</span>${ma}`;
   }
 
   function sparkSVG(vals, sig) {
@@ -454,7 +488,7 @@
         </div>
         <div class="qc-score"><b>${fmtScore(ts)}</b><span>종합</span></div>
       </div>
-      ${signalHTML(sig)}
+      ${signalHTML(sig, false, t)}
       ${sparkSVG(t.spark, sig)}
       <div class="qc-foot">
         <span class="qc-price"><b>$${fmt(t.price)}</b><span class="chg ${cls(chg)}">${fmtPct(chg)}</span></span>
@@ -580,7 +614,7 @@
           <td class="c-rank"><span class="rank-num ${rk}">${rank}</span></td>
           <td class="c-name">
             <div class="tk">
-              <div class="tk-top"><span class="tk-sym">${esc(s.ticker)}</span>${signalHTML(sig, true)}<span class="tk-sec">${esc(s.sectorKo || '기타')}</span></div>
+              <div class="tk-top"><span class="tk-sym">${esc(s.ticker)}</span>${signalHTML(sig, true, t)}<span class="tk-sec">${esc(s.sectorKo || '기타')}</span></div>
               <span class="tk-name">${names}</span>
               ${sigLine(s)}
             </div>
@@ -832,6 +866,7 @@
     <div class="m-signal ${sig ? (sig.dir === 'up' ? 'up' : 'down') : ''}">
       ${sig
         ? `<span class="sig-big ${sig.dir === 'up' ? 'up' : 'down'}"><span class="tri">${sig.dir === 'up' ? '▲' : '▼'}</span><span class="lb">${esc(sig.label)}</span></span>
+           ${nearestChipHTML(t)}
            <span class="ms-why">${esc(sig.why)}</span>`
         : '<span class="ms-why">투자 시점을 계산할 가격 이력이 없습니다.</span>'}
     </div>
