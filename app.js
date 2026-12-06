@@ -39,6 +39,15 @@
   const topPct = (p) => (isNum(p) ? `상위 ${Math.max(1, Math.round(100 - p))}%` : '—');
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+  /* 52주 전고점까지 남은 여력(%) — 고점 대비 -10%면 +11.1% */
+  const toHighPct = (fromHigh) => {
+    if (!isNum(fromHigh)) return null;
+    const base = 1 + fromHigh / 100;
+    return base > 0 ? (1 / base - 1) * 100 : null;
+  };
+  /* 0~+10% 이격 = 이평선 지지 구간 (초록 강조) */
+  const supCls = (v) => (isNum(v) && v >= 0 && v <= 10 ? ' z' : '');
+
   /* ───────────── 한박자 선행 필터 ─────────────
      (1) 어닝 서프라이즈 > 0%   (2) RSI 40~65 (과열 전)
      (3) 300일선 위 또는 150·300선 정배열, 300일선 이격 -12%~+20%
@@ -417,7 +426,19 @@
   }
 
   /* ───────────── 공통 카드 ───────────── */
-  const chipHTML = (k, v) => `<span class="qc-chip"><i>${esc(k)}</i><b>${esc(v)}</b></span>`;
+  const chipHTML = (k, v, extra = '', tip = '') =>
+    `<span class="qc-chip${extra}"${tip ? ` title="${esc(tip)}"` : ''}><i>${esc(k)}</i><b>${esc(v)}</b></span>`;
+
+  /* 전고점 칩 — 여력이 0.5% 미만이면 신고가 */
+  function highChip(t) {
+    const up = toHighPct(t.fromHigh52);
+    if (!isNum(up)) return chipHTML('전고점', '—');
+    const v = up < 0.5 ? '신고가' : fmtPct(up);
+    const tip = isNum(t.high52)
+      ? `52주 전고점 $${fmt(t.high52)}까지 ${up < 0.5 ? '신고가' : fmtPct(up)} 여력 (고점 대비 ${fmtPct(t.fromHigh52)})`
+      : '';
+    return chipHTML('전고점', v, ' hi', tip);
+  }
 
   function cardHTML(s, rank) {
     const t = s.technical || {}, q = s.quality || {}, e = s.earnings || {};
@@ -438,11 +459,16 @@
       <div class="qc-foot">
         <span class="qc-price"><b>$${fmt(t.price)}</b><span class="chg ${cls(chg)}">${fmtPct(chg)}</span></span>
         <span class="qc-chips">
+          ${highChip(t)}
           ${chipHTML('RSI', isNum(t.rsi14) ? t.rsi14.toFixed(0) : '—')}
-          ${chipHTML('300선', fmtPct(t.ma300Dev))}
           ${chipHTML('EPS', fmtPct(e.epsSurprise, 0))}
           ${chipHTML('PER', isNum(q.peTrailing) && q.peTrailing > 0 ? fmt(q.peTrailing, 1) + '배' : '—')}
         </span>
+      </div>
+      <div class="qc-chips qc-trend">
+        ${chipHTML('150선', fmtPct(t.ma150Dev), supCls(t.ma150Dev), '150일선 대비 이격 — 0~+10%는 지지 구간')}
+        ${chipHTML('300선', fmtPct(t.ma300Dev), supCls(t.ma300Dev), '300일선 대비 이격 — 0~+10%는 지지 구간')}
+        ${chipHTML('주150', fmtPct(t.w150Dev), supCls(t.w150Dev), '150주선 대비 이격 — 0~+10%는 지지 구간')}
       </div>
       ${sigLine(s, 'qc-exits')}
     </article>`;
@@ -826,7 +852,8 @@
         <h3>1년 가격 흐름 <span class="hint">일봉 종가</span></h3>
         <canvas id="sparkCanvas"></canvas>
         <div class="spark-meta"><span>52주 최고 $${fmt(t.high52)}</span><span>52주 최저 $${fmt(t.low52)}</span></div>
-        <div class="spark-meta"><span>고점 대비 ${fmtPct(t.fromHigh52)}</span><span>시총 ${fmtCap(s.marketCap)}</span></div>
+        <div class="spark-meta"><span>고점 대비 ${fmtPct(t.fromHigh52)}</span><span>전고점까지 ${isNum(toHighPct(t.fromHigh52)) ? fmtPct(toHighPct(t.fromHigh52)) : '—'}</span></div>
+        <div class="spark-meta"><span>시총 ${fmtCap(s.marketCap)}</span><span>150주선 ${fmtPct(t.w150Dev)}</span></div>
       </div>
 
       <div class="m-panel">

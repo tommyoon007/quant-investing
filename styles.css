@@ -769,12 +769,22 @@ canvas{display:block;width:100%}
 .qc-price b{font-size:14px}
 .qc-price .chg{display:inline;margin:0;font-size:11px}
 .qc-chips{display:flex;gap:5px;flex-wrap:wrap}
+.qc-trend{gap:5px;margin-top:-1px}
 .qc-chip{
   display:inline-flex;align-items:baseline;gap:4px;font-size:10.5px;padding:2px 7px;border-radius:7px;
   background:rgba(148,163,184,.07);border:1px solid var(--line);color:var(--text-2);
   font-variant-numeric:tabular-nums;
 }
 .qc-chip i{font-style:normal;font-size:9.5px;color:var(--muted-2)}
+.qc-chip b{font-weight:700}
+/* 0~+10% 이격 = 이평선 지지 구간 */
+.qc-chip.z{background:rgba(52,211,153,.13);border-color:rgba(52,211,153,.38);color:#a7f3d0}
+.qc-chip.z i{color:rgba(167,243,208,.72)}
+.qc-chip.z b{color:#6ee7b7}
+/* 52주 전고점까지 남은 여력 */
+.qc-chip.hi{background:rgba(245,196,81,.09);border-color:rgba(245,196,81,.28);color:#f8dfa0}
+.qc-chip.hi i{color:rgba(248,223,160,.7)}
+.qc-chip.hi b{color:#f5c451}
 .qc-exits{margin-top:1px}
 
 .more-btn{

@@ -1,5 +1,5 @@
 /* 퀀트투자 PWA 서비스워커 — 앱 셸 캐시 + 데이터 오프라인 폴백 */
-const VERSION = 'quant-v12';
+const VERSION = 'quant-v13';
 const SHELL_CACHE = `${VERSION}-shell`;
 const DATA_CACHE = `${VERSION}-data`;
 const SHELL = [
