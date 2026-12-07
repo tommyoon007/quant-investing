@@ -779,6 +779,17 @@ canvas{display:block;width:100%}
   font-size:9.5px;padding:1px 6px;border-radius:5px;margin-right:5px;vertical-align:1px;gap:2px;
 }
 .sig-ma.sm i{font-size:9px}
+/* 지지(선 위에서 내려와 받침) / 저항(선 아래에서 올라와 막힘) */
+.sig-ma em.sr{
+  font-style:normal;font-size:9px;font-weight:800;letter-spacing:-.01em;
+  padding-left:4px;margin-left:1px;border-left:1px solid rgba(148,163,184,.32);color:inherit;
+}
+.sig-ma.res{color:#fda4af;background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.36)}
+.sig-ma.res i{color:rgba(253,164,175,.78)}
+.sig-ma.res b{color:#fda4af}
+.sig-ma.res em.sr{border-left-color:rgba(251,113,133,.38)}
+.sig-ma.near em.sr{border-left-color:rgba(52,211,153,.38)}
+.sig-ma.sm em.sr{font-size:8px;padding-left:3px}
 
 .qc-spark{display:block;width:100%;height:34px;opacity:.95}
 .qc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}

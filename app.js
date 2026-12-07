@@ -50,7 +50,9 @@
 
   /* ───────────── 가장 가까운 핵심 이평선 ─────────────
      일봉 150일·300일, 주봉 150주·300주 중 현재가와 이격이 가장 작은 선을 고른다.
-     근접도(%) = 100 - |이격| (0~100) — 선에 딱 붙으면 100%, ±10% 떨어지면 90%. */
+     근접도(%) = 100 - |이격| (0~100) — 선에 딱 붙으면 100%, ±10% 떨어지면 90%.
+     방향 구분 — 이격이 +(현재가가 선 위)면 위에서 내려와 선이 받쳐 주는지 보는
+     `지지` 테스트, -(현재가가 선 아래)면 아래에서 올라와 선에 막히는지 보는 `저항` 테스트. */
   const MA_LINES = [
     ['ma150Dev', '150일', '일봉 150일선'],
     ['ma300Dev', '300일', '일봉 300일선'],
@@ -67,17 +69,24 @@
     }
     if (!best) return null;
     best.near = Math.max(0, Math.min(100, Math.round(100 - Math.abs(best.dev))));
+    /* 위(지지) / 아래(저항) — 이격 0은 선 위로 본다 */
+    best.side = best.dev >= 0 ? 'sup' : 'res';
+    best.sideLabel = best.side === 'sup' ? '지지' : '저항';
+    best.sideWhy = best.side === 'sup'
+      ? `현재가가 ${best.name} 위(${fmtPct(best.dev)}) — 위에서 내려와 선이 받쳐 주는지 보는 지지 테스트`
+      : `현재가가 ${best.name} 아래(${fmtPct(best.dev)}) — 아래에서 올라와 선에 막히는지 보는 저항 테스트`;
     return best;
   }
 
-  /* ▲/▼ 배지 바로 옆 칩 — `300일 95%` */
+  /* ▲/▼ 배지 바로 옆 칩 — `300일 95% 지지` */
   function nearestChipHTML(t, small = false) {
     const n = nearestMA(t);
     if (!n) return '';
-    const tip = `가장 가까운 핵심 이평선 — ${n.name} ${fmtPct(n.dev)} · 근접도 ${n.near}%` +
-      ' (100% = 선에 딱 붙음, 이격 1%마다 1%p 낮아짐)';
-    return `<span class="sig-ma${small ? ' sm' : ''}${n.near >= 95 ? ' near' : ''}" title="${esc(tip)}">` +
-      `<i>${n.label}</i><b>${n.near}%</b></span>`;
+    const tipFull = `가장 가까운 핵심 이평선 — ${n.name} ${fmtPct(n.dev)} · 근접도 ${n.near}%` +
+      ` (100% = 선에 딱 붙음, 이격 1%마다 1%p 낮아짐) · ${n.sideWhy}`;
+    const tone = n.side === 'res' ? ' res' : (n.near >= 95 ? ' near' : '');
+    return `<span class="sig-ma${small ? ' sm' : ''}${tone}" title="${esc(tipFull)}">` +
+      `<i>${n.label}</i><b>${n.near}%</b><em class="sr">${n.sideLabel}</em></span>`;
   }
 
   /* ───────────── 한박자 선행 필터 ─────────────
