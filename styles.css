@@ -563,6 +563,10 @@
   /* 상세 표: 좁은 카드 안은 2열, 목록 전체 폭 행 상세는 넓은 화면에서 3열 */
   .kv div{min-width:0}
   .kv b{white-space:nowrap}
+  .kv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sc-more .kv{font-size:.66rem;gap:5px 8px}
+  .sc-more .kv b{font-size:.66rem}
+  .sc-more .kv div{padding:3px 0}
   @media (min-width:720px){
     .trow-detail .kv{grid-template-columns:repeat(3,minmax(0,1fr))}
   }
