@@ -1555,11 +1555,20 @@
     if (ma150 && ma300) out.goldenAlign = ma150 > ma300;
 
     // 주봉 150주·300주선 — 한 주 안에서는 선 값이 그대로라 현재가로만 다시 나눈다
-    if (isNum(base.w150)) {
+    // (반올림된 선 값 대신 기준일 이격률에서 되깎아 기준일과 똑같이 떨어지게 한다)
+    if (isNum(base.w150Dev) && isNum(base.price) && base.price > 0) {
+      const w150v = base.price / (1 + base.w150Dev / 100);
+      out.w150Dev = round2((price / w150v - 1) * 100);
+      out.aboveW150 = price > w150v;
+    } else if (isNum(base.w150)) {
       out.w150Dev = round2((price / base.w150 - 1) * 100);
       out.aboveW150 = price > base.w150;
     }
-    if (isNum(base.w300)) {
+    if (isNum(base.w300Dev) && isNum(base.price) && base.price > 0) {
+      const w300v = base.price / (1 + base.w300Dev / 100);
+      out.w300Dev = round2((price / w300v - 1) * 100);
+      out.aboveW300 = price > w300v;
+    } else if (isNum(base.w300)) {
       out.w300Dev = round2((price / base.w300 - 1) * 100);
       out.aboveW300 = price > base.w300;
     }
@@ -1588,12 +1597,28 @@
     }
 
     // 52주 전고점 — 기준일 고점을 유지하고, 오늘 그 위로 올라가면 신고가로 올린다
-    if (isNum(base.high52)) {
-      const hi = Math.max(base.high52, price);
+    let hiImplied = null;
+    if (isNum(base.fromHigh52) && isNum(base.price) && base.price > 0) {
+      hiImplied = base.price / (1 + base.fromHigh52 / 100);
+    } else if (isNum(base.high52)) {
+      hiImplied = base.high52;
+    }
+    if (isNum(hiImplied)) {
+      const hi = Math.max(hiImplied, price);
       out.high52 = round2(hi);
       out.fromHigh52 = round2((price / hi - 1) * 100);
     }
-    out.spark = downsample(live.slice(-252), 60);
+
+    /* 스파크·신호용 종가 — 기준일 스냅샷의 마지막 점만 현재가로 바꾼다
+       (배당 조정 전 일봉을 다시 샘플링하면 짧은 구간 수익률이 어긋나
+        가격이 그대로인데도 ▲/▼ 신호가 흔들린다) */
+    if (Array.isArray(base.spark) && base.spark.length >= 6) {
+      const sp = base.spark.slice();
+      sp[sp.length - 1] = round2(price);
+      out.spark = sp;
+    } else {
+      out.spark = downsample(live.slice(-252), 60);
+    }
     return out;
   }
 
@@ -1604,8 +1629,10 @@
       stk.techBase = {
         price: t.price, prevClose: t.prevClose, dayChangePct: t.dayChangePct,
         ma150: t.ma150, ma300: t.ma300, w150: t.w150, w300: t.w300,
-        rsi14: t.rsi14, macdHist: t.macdHist, high52: t.high52,
+        w150Dev: t.w150Dev, w300Dev: t.w300Dev,
+        rsi14: t.rsi14, macdHist: t.macdHist, high52: t.high52, fromHigh52: t.fromHigh52,
         ret1m: t.ret1m, ret3m: t.ret3m, ret6m: t.ret6m, ret12m: t.ret12m,
+        spark: Array.isArray(t.spark) ? t.spark.slice() : null,
       };
     }
     const resp = (row.response || [])[0] || {};
