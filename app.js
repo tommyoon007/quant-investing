@@ -1508,7 +1508,6 @@
     const price = isNum(meta.regularMarketPrice) && meta.regularMarketPrice > 0
       ? meta.regularMarketPrice
       : bars[bars.length - 1].c;
-    const prev = bars.length >= 2 ? bars[bars.length - 2].c : null;
 
     let ib = bars.length - 1;
     if (asOf) {
@@ -1517,8 +1516,16 @@
       }
     }
     const baseCloses = bars.slice(0, ib + 1).map((b) => b.c);
+
+    /* 오늘 봉이 이미 있으면 그 봉을 현재가로 바꾸고, 아직 없으면(장 시작 직후 등) 새 봉으로 붙인다 */
+    const last = bars.length - 1;
+    const lastDate = etDateOf(bars[last].t);
+    const quoteDate = etDateOf(meta.regularMarketTime || 0);
+    const newBar = !!(quoteDate && lastDate && quoteDate > lastDate);
+    const prev = newBar ? bars[last].c : (bars.length >= 2 ? bars[last - 1].c : null);
     const live = bars.map((b) => b.c);
-    live[live.length - 1] = price;   // 마지막 봉은 지금 현재가로
+    if (newBar) live.push(price);
+    else live[last] = price;
 
     const out = { price: round2(price) };
     if (isNum(prev) && prev > 0) {
