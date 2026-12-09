@@ -682,10 +682,11 @@
       `타점 안 ${c.buy}종목은 ▲ 반등 ${bounce} · ▼ 조정중 ${dip}으로 갈렸어요.`;
     const items = top.slice(0, 5).map((x) => {
       const sigTxt = x.signal ? `, ${x.signal.dir === 'up' ? '▲' : '▼'} ${x.signal.label}` : '';
-      const warnTxt = x.warns && x.warns.length ? ` ${x.warns[0]}.` : '';
+      /* 이유 문구에 이미 있는 내용(예: 300일선 상단 근접)은 한 번만 적는다 */
+      const head = x.warns && x.warns.length && !(x.reason || '').includes(x.warns[0].slice(0, 6)) ? ` ${x.warns[0]}.` : '';
       return {
         ticker: x.ticker,
-        text: `${x.reason} — 종합 ${num(x.score)}점${sigTxt}.${warnTxt}`,
+        text: `${x.reason} — 종합 ${num(x.score)}점${sigTxt}.${head}`,
       };
     });
     const caution =

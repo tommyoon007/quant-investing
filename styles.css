@@ -109,6 +109,7 @@
   .tab .tl{display:block;max-width:100%;white-space:normal;text-align:center;word-break:keep-all}
   .tab .tb{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px;max-width:100%}
   .tab .tb i{
+    flex:0 0 auto;white-space:nowrap;
     font-family:'JetBrains Mono',monospace;font-style:normal;
     font-size:.6rem;font-weight:700;line-height:1.5;
     padding:0 5px;border-radius:999px;
@@ -574,3 +575,8 @@
   .empty b{color:var(--text)}
   /* 오프라인 안내 */
   .pill.warnp{border-color:rgba(247,185,85,.35);color:var(--warn)}
+  /* 넓은 화면에서는 ▲/▼ 근거 문구를 줄이지 않고 보여 준다 */
+  @media (min-width:620px){
+    .sig-why{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}
+    .sig-row{align-items:flex-start}
+  }
