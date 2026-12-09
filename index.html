@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="퀀트투자">
-<link rel="stylesheet" href="./styles.css?v=21">
+<link rel="stylesheet" href="./styles.css?v=22">
 </head>
 <body>
 <div class="wrap">
@@ -22,7 +22,10 @@
         <h1>📊 퀀트투자</h1>
         <p class="sub">🎯 한박자 선행 · 퀄리티 25 · 모멘텀 35 · 어닝 40</p>
       </div>
-      <button class="refresh" id="refreshBtn" type="button"><span class="ico">🔄</span> 최신화</button>
+      <div class="head-acts">
+        <button class="refresh live" id="liveBtn" type="button" title="화면에 걸린 종목(추천·TOP·매매 타이밍)의 현재가를 받아 이평선 근접도와 매수·매도 신호를 다시 계산합니다"><span class="ico">⚡</span> 실시간</button>
+        <button class="refresh" id="refreshBtn" type="button"><span class="ico">🔄</span> 최신화</button>
+      </div>
     </div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="화면 전환">
       <button class="tab is-active" type="button" data-view="brief" role="tab" aria-selected="true">
@@ -210,6 +213,6 @@
 <button class="fab-top" id="fabTop" type="button" aria-label="맨 위로">↑ 맨 위로</button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="./app.js?v=21"></script>
+<script src="./app.js?v=22"></script>
 </body>
 </html>

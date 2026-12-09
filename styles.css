@@ -78,6 +78,9 @@
     padding:8px 12px;border-radius:999px;cursor:pointer;
   }
   .refresh:active{transform:scale(.97)}
+  .head-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .refresh.live{background:linear-gradient(135deg,rgba(79,140,255,.18),rgba(61,220,151,.15));border-color:rgba(79,140,255,.35)}
+  .refresh[disabled]{opacity:.55;cursor:default}
   .refresh.spin .ico{display:inline-block;animation:spin 1s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .meta-row{display:flex;flex-wrap:wrap;gap:6px;font-size:.72rem;color:var(--muted)}
@@ -580,6 +583,8 @@
   .empty b{color:var(--text)}
   /* 오프라인 안내 */
   .pill.warnp{border-color:rgba(247,185,85,.35);color:var(--warn)}
+  /* 실시간 반영 안내 */
+  .pill.liveq{border-color:rgba(61,220,151,.35);color:var(--pos)}
   /* 넓은 화면에서는 ▲/▼ 근거 문구를 줄이지 않고 보여 준다 */
   @media (min-width:620px){
     .sig-why{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}

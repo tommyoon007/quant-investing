@@ -61,6 +61,9 @@
     allExpanded: false,
     selected: null,
     loading: false,
+    live: null,          // { at, count, elapsed, mode } — 마지막 실시간 반영 결과
+    liveBusy: '',        // 실시간 불러오는 중 안내 문구
+    liveLoading: false,
   };
 
   /* ───────────── 포맷 helpers ───────────── */
@@ -322,6 +325,7 @@
       exits: exitSignals(s),
       signal: timingSignalPack(s),
       inZone: inBuyZone(s),
+      live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
       stop10: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null,
     };
@@ -367,6 +371,7 @@
       exits: exitSignals(s),
       signal,
       inZone: inBuyZone(s),
+      live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
       stop10: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null,
     };
@@ -597,6 +602,7 @@
       spark: downsample(t.spark, 40),
       exits: exitSignals(s),
       signal: sig,
+      live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
       stop10: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null,
     };
@@ -772,7 +778,8 @@
   }
 
   function priceBadges(s) {
-    return `<span class="badge"><i>현재가</i><b>${money(s.price)}</b></span>` +
+    const liveTip = s.live ? ` title="${esc(s.live)} 실시간 시세로 다시 계산한 값"` : '';
+    return `<span class="badge${s.live ? ' liveq' : ''}"${liveTip}><i>현재가</i><b>${money(s.price)}</b></span>` +
       `<span class="badge ${cls(s.change)}"><i>오늘</i><b>${pct(s.change)}</b></span>`;
   }
 
@@ -1043,6 +1050,18 @@
   }
 
   /* ───────────── 렌더: 메타·배지 ───────────── */
+  function livePillHTML() {
+    if (state.liveBusy) {
+      return `<span class="pill liveq"><i class="dot live"></i>⚡ ${esc(state.liveBusy)}</span>`;
+    }
+    const lv = state.live;
+    if (!lv) return '';
+    const tip = lv.mode === 'price'
+      ? `CNBC 현재가 ${lv.count}종목만 반영 (${lv.elapsed}초) — 이평선·신호는 기준일 값`
+      : `${lv.count}종목의 현재가·이평선 근접도·신호를 다시 계산 (${lv.elapsed}초)`;
+    return `<span class="pill liveq" title="${esc(tip)}"><i class="dot live"></i>⚡ 실시간 반영 완료 · ${esc(lv.at)} · ${esc(lv.count)}종목${lv.mode === 'price' ? ' (가격만)' : ''}</span>`;
+  }
+
   function renderMeta() {
     const d = state.data || {};
     const m = d.meta || {};
@@ -1052,6 +1071,7 @@
       `<span class="pill">기준일 <b class="num" style="margin-left:4px;color:var(--text)">${esc(m.as_of || '—')}</b></span>` +
       `<span class="pill">${esc((m.generated_at || '—').replace(' KST', ''))} 갱신</span>` +
       `<span class="pill">통과 <b class="num" style="margin-left:4px;color:var(--pos)">${esc(state.rows.length)}</b> / ${esc(m.count || state.stocks.length)}종목</span>` +
+      livePillHTML() +
       `<span class="pill"><i class="dot live"></i>Yahoo Finance</span>`;
     const fa = $('#footAsOf');
     if (fa) fa.textContent = m.as_of || '—';
@@ -1198,7 +1218,7 @@
     if (!tg) return;
     const g = tg.groups, c = tg.counts;
     const m = state.data.meta || {};
-    $('#timingStamp').textContent = `${m.as_of || ''} 기준`;
+    $('#timingStamp').textContent = `${m.as_of || ''} 기준` + (state.live ? ` · ⚡${state.live.at} 재계산` : '');
     $('#timingLede').innerHTML = `전체 ${esc(c.universe)}종목 중 <strong>${esc(c.total)}종목</strong>이 매매 경계에 걸렸어요 — ` +
       `매수 타점 <strong>${esc(c.buy)}</strong>, 익절 접근 <strong>${esc(c.warn)}</strong>, 매도·이탈 <strong>${esc(c.sell)}</strong>종목입니다.`;
 
@@ -1405,6 +1425,354 @@
     toast(`통과 ${rows.length}종목 CSV를 내려받았어요`);
   }
 
+  /* ───────────── ⚡ 실시간 시세 반영 ─────────────
+     화면에 걸린 대표 종목(⭐ 종목 추천 + 📊 한박자 선행 TOP + 🎯 매매 타이밍 그룹)의 현재가를 받아
+     기준일과 같은 계산식·같은 배당 조정 기준으로 RSI·150/300일선·150/300주선 이격·
+     52주 전고점 여력·▲▼ 신호·매매 분류를 다시 계산한다.
+     · Yahoo 일봉 2년치 종가를 20종목씩 묶어 받는다 (프록시 여러 곳 fallback, 종목별 요청 없음)
+     · 모두 막히면 CNBC 시세(현재가·전일대비·52주 고점)만 반영하고 이평선·신호는 기준일 값을 둔다. */
+  const LIVE_BATCH = 20;
+  const LIVE_TIMEOUT = 7000;
+  const LIVE_PROXIES = [
+    (u) => `https://proxy.cors.dev/${u}`,
+    (u) => `https://cors.tools/proxy?url=${encodeURIComponent(u)}`,
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  ];
+  let liveProxyIdx = 0;
+
+  const ET_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const round1 = (v) => Math.round(v * 10) / 10;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const etDateOf = (sec) => {
+    try { return ET_DATE.format(new Date(sec * 1000)); } catch (_) { return ''; }
+  };
+  function nowHHMM() {
+    try {
+      return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    } catch (_) {
+      return new Date().toTimeString().slice(0, 5);
+    }
+  }
+
+  /* 지표 계산 — scripts/collect.py·미니앱 app.py 와 같은 식 (일봉 종가 기준) */
+  function smaSeq(a, n) {
+    if (!a || a.length < n) return null;
+    let sum = 0;
+    for (let i = a.length - n; i < a.length; i++) sum += a[i];
+    return sum / n;
+  }
+
+  function rsiSeq(a, n = 14) {
+    if (!a || a.length < n + 1) return null;
+    let au = 0, ad = 0;
+    for (let i = 1; i < a.length; i++) {
+      const d = a[i] - a[i - 1];
+      const up = d > 0 ? d : 0;
+      const dn = d < 0 ? -d : 0;
+      if (i === 1) { au = up; ad = dn; }
+      else { au += (up - au) / n; ad += (dn - ad) / n; }
+    }
+    if (ad === 0) return au > 0 ? 100 : 50;
+    return 100 - 100 / (1 + au / ad);
+  }
+
+  function emaSeq(a, span) {
+    const alpha = 2 / (span + 1);
+    const out = [a[0]];
+    for (let i = 1; i < a.length; i++) out.push(alpha * a[i] + (1 - alpha) * out[i - 1]);
+    return out;
+  }
+
+  function macdHistSeq(a) {
+    if (!a || a.length < 35) return null;
+    const e12 = emaSeq(a, 12);
+    const e26 = emaSeq(a, 26);
+    const line = e12.map((v, i) => v - e26[i]);
+    const sig = emaSeq(line, 9);
+    return line[line.length - 1] - sig[sig.length - 1];
+  }
+
+  function retSeq(a, n) {
+    if (!a || a.length < n + 1) return null;
+    const b = a[a.length - 1 - n];
+    if (!b) return null;
+    return (a[a.length - 1] / b - 1) * 100;
+  }
+
+  /* 기준일 스냅샷(base)과 같은 배당 조정 기준으로 실시간 값을 다시 계산한다.
+     Yahoo 일봉은 배당 조정 전(raw) 종가라서, 기준일 시점의 raw 지표와 스냅샷 값을 비교해
+     보정 계수를 만든 뒤 실시간 값에 적용힌다(그냥 raw로 계산하면 고배당 종목의
+     300일선 이격이 최대 3%p 넘게 틀어진다). */
+  function liveTechnicals(base, bars, meta, asOf) {
+    if (!bars || bars.length < 30) return null;
+    const price = isNum(meta.regularMarketPrice) && meta.regularMarketPrice > 0
+      ? meta.regularMarketPrice
+      : bars[bars.length - 1].c;
+    const prev = bars.length >= 2 ? bars[bars.length - 2].c : null;
+
+    let ib = bars.length - 1;
+    if (asOf) {
+      for (let i = bars.length - 1; i >= 0; i--) {
+        if (etDateOf(bars[i].t) === asOf) { ib = i; break; }
+      }
+    }
+    const baseCloses = bars.slice(0, ib + 1).map((b) => b.c);
+    const live = bars.map((b) => b.c);
+    live[live.length - 1] = price;   // 마지막 봉은 지금 현재가로
+
+    const out = { price: round2(price) };
+    if (isNum(prev) && prev > 0) {
+      out.prevClose = round2(prev);
+      out.dayChangePct = round2((price / prev - 1) * 100);
+    }
+
+    // 일봉 150일·300일선
+    const raw150 = smaSeq(baseCloses, 150);
+    const raw300 = smaSeq(baseCloses, 300);
+    const f150 = (isNum(base.ma150) && raw150) ? base.ma150 / raw150 : 1;
+    const f300 = (isNum(base.ma300) && raw300) ? base.ma300 / raw300 : 1;
+    const s150 = smaSeq(live, 150);
+    const s300 = smaSeq(live, 300);
+    const ma150 = s150 ? s150 * f150 : null;
+    const ma300 = s300 ? s300 * f300 : null;
+    if (ma150) {
+      out.ma150 = round2(ma150);
+      out.ma150Dev = round2((price / ma150 - 1) * 100);
+      out.above150 = price > ma150;
+    }
+    if (ma300) {
+      out.ma300 = round2(ma300);
+      out.ma300Dev = round2((price / ma300 - 1) * 100);
+      out.above300 = price > ma300;
+    }
+    if (ma150 && ma300) out.goldenAlign = ma150 > ma300;
+
+    // 주봉 150주·300주선 — 한 주 안에서는 선 값이 그대로라 현재가로만 다시 나눈다
+    if (isNum(base.w150)) {
+      out.w150Dev = round2((price / base.w150 - 1) * 100);
+      out.aboveW150 = price > base.w150;
+    }
+    if (isNum(base.w300)) {
+      out.w300Dev = round2((price / base.w300 - 1) * 100);
+      out.aboveW300 = price > base.w300;
+    }
+
+    // RSI·MACD — 배당락이 만든 차이만 기준일 값에 맞춰 준다
+    const rsiNow = rsiSeq(live);
+    if (rsiNow != null) {
+      const rsiBase = rsiSeq(baseCloses);
+      const off = (isNum(base.rsi14) && rsiBase != null) ? base.rsi14 - rsiBase : 0;
+      out.rsi14 = round1(clamp(rsiNow + off, 0, 100));
+    }
+    const histNow = macdHistSeq(live);
+    if (histNow != null) {
+      const histBase = macdHistSeq(baseCloses);
+      const off = (isNum(base.macdHist) && histBase != null) ? base.macdHist - histBase : 0;
+      out.macdHist = round2(histNow + off);
+    }
+
+    // 1·3·6·12개월 수익률
+    for (const [key, n] of [['ret1m', 21], ['ret3m', 63], ['ret6m', 126], ['ret12m', 252]]) {
+      const a = retSeq(live, n);
+      if (a == null) continue;
+      const b = retSeq(baseCloses, n);
+      const f = (isNum(base[key]) && b != null && (1 + b / 100) !== 0) ? (1 + base[key] / 100) / (1 + b / 100) : 1;
+      out[key] = round2(((1 + a / 100) * f - 1) * 100);
+    }
+
+    // 52주 전고점 — 기준일 고점을 유지하고, 오늘 그 위로 올라가면 신고가로 올린다
+    if (isNum(base.high52)) {
+      const hi = Math.max(base.high52, price);
+      out.high52 = round2(hi);
+      out.fromHigh52 = round2((price / hi - 1) * 100);
+    }
+    out.spark = downsample(live.slice(-252), 60);
+    return out;
+  }
+
+  function patchTechnical(stk, row, atLabel) {
+    const t = stk.technical || (stk.technical = {});
+    if (!stk.techBase) {
+      // 기준일 스냅샷 — 여러 번 눌러도 보정 기준이 흔들리지 않게 따로 둔다
+      stk.techBase = {
+        price: t.price, prevClose: t.prevClose, dayChangePct: t.dayChangePct,
+        ma150: t.ma150, ma300: t.ma300, w150: t.w150, w300: t.w300,
+        rsi14: t.rsi14, macdHist: t.macdHist, high52: t.high52,
+        ret1m: t.ret1m, ret3m: t.ret3m, ret6m: t.ret6m, ret12m: t.ret12m,
+      };
+    }
+    const resp = (row.response || [])[0] || {};
+    const meta = resp.meta || {};
+    const quote = ((resp.indicators || {}).quote || [{}])[0] || {};
+    const ts = resp.timestamp || [];
+    const closes = quote.close || [];
+    const bars = [];
+    for (let i = 0; i < closes.length; i++) {
+      const c = closes[i];
+      if (isNum(c) && c > 0) bars.push({ t: ts[i] || 0, c });
+    }
+    const calc = liveTechnicals(stk.techBase, bars, meta, (state.data && state.data.meta ? state.data.meta.as_of : '') || '');
+    if (!calc) return false;
+    Object.assign(t, calc);
+    t.liveAt = atLabel;
+    return true;
+  }
+
+  /* CNBC 시세만 반영 — Yahoo·프록시가 모두 막혔을 때 (현재가·오늘·52주 고점만, 이평선은 기준일 선 값을 쓴다) */
+  function patchPriceOnly(stk, price) {
+    const t = stk.technical || (stk.technical = {});
+    const prev = isNum(t.prevClose) ? t.prevClose : null;
+    if (prev && prev > 0) t.dayChangePct = round2((price / prev - 1) * 100);
+    t.price = round2(price);
+    if (isNum(t.ma150)) { t.ma150Dev = round2((price / t.ma150 - 1) * 100); t.above150 = price > t.ma150; }
+    if (isNum(t.ma300)) { t.ma300Dev = round2((price / t.ma300 - 1) * 100); t.above300 = price > t.ma300; }
+    if (isNum(t.w150)) { t.w150Dev = round2((price / t.w150 - 1) * 100); t.aboveW150 = price > t.w150; }
+    if (isNum(t.w300)) { t.w300Dev = round2((price / t.w300 - 1) * 100); t.aboveW300 = price > t.w300; }
+    if (isNum(t.high52)) {
+      t.high52 = Math.max(t.high52, round2(price));
+      t.fromHigh52 = round2((price / t.high52 - 1) * 100);
+    }
+    t.liveAt = nowHHMM();
+    return true;
+  }
+
+  /* 지금 화면에 걸린 종목 — ⭐ 추천 + 📊 TOP + 🎯 타이밍 세 그룹(보이는 만큼) */
+  function liveTargets() {
+    const list = [];
+    const add = (tk) => {
+      const v = String(tk || '').toUpperCase();
+      if (v && list.indexOf(v) === -1) list.push(v);
+    };
+    (state.recs ? state.recs.stocks : []).forEach((s) => add(s.ticker));
+    (state.top || []).forEach((s) => add(s.ticker));
+    if (state.timing) {
+      (state.timing.groups.buy || []).slice(0, BUY_PREVIEW).forEach((s) => add(s.ticker));
+      (state.timing.groups.warn || []).slice(0, WARN_PREVIEW).forEach((s) => add(s.ticker));
+      (state.timing.groups.sell || []).slice(0, SELL_PREVIEW).forEach((s) => add(s.ticker));
+    }
+    return list.slice(0, 60);
+  }
+
+  async function getJSON(url, ms) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store', mode: 'cors' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      let data = null;
+      try { data = JSON.parse(text); } catch (_) { data = null; }
+      if (data && typeof data.contents === 'string') {
+        try { data = JSON.parse(data.contents); } catch (_) { /* 그대로 */ }
+      }
+      if (!data) throw new Error('JSON 아님');
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* Yahoo 다종목 일봉 — spark 는 한 번에 20종목까지. 프록시·호스트를 바꿔 가며 재시도 */
+  async function sparkBatch(symbols) {
+    const syms = symbols.join(',');
+    for (let round = 0; round < 2; round++) {
+      const host = round === 0 ? 'query1' : 'query2';
+      const target = `https://${host}.finance.yahoo.com/v7/finance/spark?symbols=${syms}&range=2y&interval=1d&includePrePost=false&_=${Date.now()}${round}`;
+      for (let i = 0; i < LIVE_PROXIES.length; i++) {
+        const idx = (liveProxyIdx + i) % LIVE_PROXIES.length;
+        try {
+          const data = await getJSON(LIVE_PROXIES[idx](target), LIVE_TIMEOUT);
+          const rows = (data && data.spark && data.spark.result) || [];
+          if (rows.length) { liveProxyIdx = idx; return rows; }
+        } catch (_) { /* 다음 프록시·호스트 */ }
+      }
+    }
+    return [];
+  }
+
+  async function cnbcQuotes(tickers) {
+    const url = `https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=${tickers.join('%7C')}` +
+      '&requestMethod=itv&responseFormat=json&noform=1&partnerId=2&fund=0&exthrs=1&output=json';
+    let count = 0;
+    try {
+      const data = await getJSON(url, 6000);
+      const raw = ((data || {}).FormattedQuoteResult || {}).FormattedQuote;
+      const rows = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+      const bySym = {};
+      rows.forEach((x) => { if (x && x.symbol) bySym[String(x.symbol).toUpperCase()] = x; });
+      for (const stk of state.stocks) {
+        const q = bySym[String(stk.ticker).toUpperCase()];
+        if (!q) continue;
+        const price = parseFloat(String(q.last == null ? '' : q.last).replace(/,/g, ''));
+        if (!(price > 0)) continue;
+        if (patchPriceOnly(stk, price)) count++;
+      }
+    } catch (_) { /* 무시 — 기준일 데이터 유지 */ }
+    return count;
+  }
+
+  async function runLive() {
+    if (state.liveLoading || state.loading) return;
+    if (!state.data || !state.stocks.length) { toast('데이터를 먼저 불러와 주세요'); return; }
+    const tickers = liveTargets();
+    if (!tickers.length) { toast('실시간으로 볼 종목이 없어요'); return; }
+
+    const btn = $('#liveBtn');
+    const t0 = Date.now();
+    state.liveLoading = true;
+    if (btn) { btn.classList.add('spin'); btn.disabled = true; }
+    state.liveBusy = `실시간 불러오는 중… 0/${tickers.length}`;
+    renderMeta();
+    try {
+      const chunks = [];
+      for (let i = 0; i < tickers.length; i += LIVE_BATCH) chunks.push(tickers.slice(i, i + LIVE_BATCH));
+      let done = 0;
+      const parts = await Promise.all(chunks.map(async (c) => {
+        const rows = await sparkBatch(c);
+        done += rows.length;
+        state.liveBusy = `실시간 불러오는 중… ${Math.min(done, tickers.length)}/${tickers.length}`;
+        renderMeta();
+        return rows;
+      }));
+      const rows = parts.reduce((a, b) => a.concat(b), []);
+      const atLabel = nowHHMM();
+      let count = 0;
+      let mode = 'full';
+      if (rows.length) {
+        const bySym = {};
+        rows.forEach((r) => { if (r && r.symbol) bySym[String(r.symbol).toUpperCase()] = r; });
+        for (const stk of state.stocks) {
+          const row = bySym[String(stk.ticker).toUpperCase()];
+          if (row && patchTechnical(stk, row, atLabel)) count++;
+        }
+      }
+      if (!count) {           // Yahoo·프록시가 모두 막혔을 때는 현재가만이라도
+        count = await cnbcQuotes(tickers);
+        mode = 'price';
+      }
+      if (!count) {
+        state.liveBusy = '';
+        toast('실시간 시세를 못 받았어요 — 기준일 데이터 유지');
+        return;
+      }
+      const sec = Math.max(0.1, Math.round((Date.now() - t0) / 100) / 10);
+      state.live = { at: nowHHMM(), count, elapsed: sec, mode, total: tickers.length };
+      compute(state.data);
+      renderAllViews();
+      toast(mode === 'price'
+        ? `⚡ 현재가 ${count}종목 반영 · ${sec}초 (이평선·신호는 기준일 값)`
+        : `⚡ 실시간 ${count}종목 반영 · ${sec}초 — 이평선·신호 다시 계산`);
+    } catch (err) {
+      console.error('[quant] live failed', err);
+      toast('실시간 반영 실패 — 기준일 데이터 유지');
+    } finally {
+      state.liveLoading = false;
+      state.liveBusy = '';
+      if (btn) { btn.classList.remove('spin'); btn.disabled = false; }
+      renderMeta();
+    }
+  }
+
   /* ───────────── 계산 + 전체 렌더 ───────────── */
   function compute(data) {
     state.data = data;
@@ -1453,6 +1821,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!data || !Array.isArray(data.stocks) || !data.stocks.length) throw new Error('데이터 형식 오류');
+      state.live = null;        // 새 데이터로 갈아끼우면 실시간 반영 표시도 초기화
       compute(data);
       renderAllViews();
       if (force) toast('최신 데이터로 바뀌었어요');
@@ -1483,6 +1852,7 @@
   /* ───────────── 이벤트 바인딩 ───────────── */
   function bind() {
     $('#refreshBtn').addEventListener('click', () => loadData(true));
+    $('#liveBtn').addEventListener('click', runLive);
     $('#csvBtn').addEventListener('click', downloadCSV);
     $('#search').addEventListener('input', applyFilter);
     $('#tsearch').addEventListener('input', applyTimingView);
