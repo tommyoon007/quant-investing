@@ -1382,9 +1382,9 @@
     if (!rows.length) { toast('내려받을 종목이 없습니다'); return; }
     const head = ['순위', '티커', '회사명', '섹터', '종합점수', 'EPS서프라이즈%', 'RSI', '150일선%', '300일선%', '150주선%', '300주선%', '52주고점대비%', '전고점여력%', '1년수익률%', 'PER', '현재가', '오늘%', '투자시점', '매수타점'];
     const lines = [head.join(',')];
+    const cell = (v) => (isNum(v) ? Math.round(v * 1000) / 1000 : '');
     rows.forEach((s) => {
       const sig = s.signal ? `${s.signal.dir === 'up' ? '▲' : '▼'} ${s.signal.label}` : '';
-      const cell = (v) => (isNum(v) ? v : '');
       lines.push([
         s.rank, s.ticker, s.name, s.sector, cell(s.score), cell(s.eps), cell(s.rsi), cell(s.d150), cell(s.d300),
         cell(s.w150), cell(s.w300), cell(s.fromHigh), cell(s.toHigh), cell(s.ret12m), cell(s.pe), cell(s.price),
