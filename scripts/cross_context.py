@@ -6,8 +6,9 @@
       미국 증시 폭락 조기경보 위험지수(0~100)를 app.js 공식의 파이썬 포트(예언자 crash_radar.py 와 같은 식)로
       직접 계산한다. (data.json 자체에는 점수가 없고 지표 시계열·눈금만 들어 있다)
   - prophet            : https://prophet-383.pages.dev/data/sectors.json
-      15개 섹터 기상(온도·이모지·라벨·티어)과 3개월/12개월 보정 기대수익률. crash_radar 가 있으면 위험지수
-      교차 확인(같은 값인지)에 쓴다.
+      GICS 25개 산업군 + 거시·크립토·한국 = 28개 산업군 기상(온도·이모지·라벨·티어), 3개월/12개월 보정
+      기대수익률, 그리고 SEC Form 4 내부자·ETF 자금흐름·실적 서프라이즈·애널리스트 목표가/등급 변경
+      스마트머니(smart_money) 요약. crash_radar 가 있으면 위험지수 교차 확인(같은 값인지)에 쓴다.
   - derivatives-radar  : https://derivatives-radar.pages.dev/data/predictions.json / history.json
       종목별 최신 스냅샷의 콜 벽·풋 벽·Max Pain·PCR·GEX·확률과 일별 이력 기준일.
 
@@ -383,27 +384,104 @@ def fetch_json(url: str, timeout: int = REQ_TIMEOUT):
 
 
 # ---------------------------------------------------------------------------
-# 섹터 매핑 — yfinance sector/industry + 대표 티커 보강표 → 예언자 15개 섹터 id
+# 섹터 매핑 — yfinance industry/sector + 대표 티커 보강표 → 예언자 28개 산업군 id
 # ---------------------------------------------------------------------------
+# yfinance industry(소문자) → 예언자 GICS 25개 Industry Group id
+YF_INDUSTRY_TO_PROPHET = {
+    # 기본소재 → materials
+    "agricultural inputs": "materials", "building materials": "materials", "chemicals": "materials",
+    "specialty chemicals": "materials", "copper": "materials", "gold": "materials", "steel": "materials",
+    "aluminum": "materials", "silver": "materials", "other industrial metals & mining": "materials",
+    "other precious metals & mining": "materials", "coking coal": "materials", "paper & paper products": "materials",
+    "packaging & containers": "materials",
+    # 커뮤니케이션 → media / telecom
+    "advertising agencies": "media", "electronic gaming & multimedia": "media", "entertainment": "media",
+    "internet content & information": "media", "broadcasting": "media", "publishing": "media",
+    "telecom services": "telecom",
+    # 경기소비재 → autos / durables-apparel / consumer-services / disc-retail / staples-retail
+    "apparel manufacturing": "durables-apparel", "footwear & accessories": "durables-apparel",
+    "luxury goods": "durables-apparel", "furnishings, fixtures & appliances": "durables-apparel",
+    "residential construction": "durables-apparel", "textile manufacturing": "durables-apparel",
+    "auto manufacturers": "autos", "auto parts": "autos", "recreational vehicles": "autos",
+    "auto & truck dealerships": "disc-retail", "apparel retail": "disc-retail",
+    "home improvement retail": "disc-retail", "internet retail": "disc-retail",
+    "specialty retail": "disc-retail", "department stores": "disc-retail",
+    "discount stores": "staples-retail", "grocery stores": "staples-retail", "food distribution": "staples-retail",
+    "leisure": "consumer-services", "lodging": "consumer-services", "resorts & casinos": "consumer-services",
+    "restaurants": "consumer-services", "travel services": "consumer-services", "personal services": "consumer-services",
+    "education & training services": "consumer-services",
+    # 필수소비재 → staples-retail / food-bev / household
+    "beverages - brewers": "food-bev", "beverages - non-alcoholic": "food-bev",
+    "beverages - wineries & distilleries": "food-bev", "confectioners": "food-bev",
+    "farm products": "food-bev", "packaged foods": "food-bev", "tobacco": "food-bev",
+    "household & personal products": "household",
+    # 에너지 → energy
+    "oil & gas e&p": "energy", "oil & gas equipment & services": "energy", "oil & gas integrated": "energy",
+    "oil & gas midstream": "energy", "oil & gas refining & marketing": "energy",
+    "oil & gas drilling": "energy", "thermal coal": "energy", "uranium": "energy",
+    # 금융 → banks / insurance / financial-services
+    "banks - diversified": "banks", "banks - regional": "banks",
+    "insurance - diversified": "insurance", "insurance - life": "insurance",
+    "insurance - property & casualty": "insurance", "insurance - reinsurance": "insurance",
+    "insurance brokers": "insurance",
+    "asset management": "financial-services", "capital markets": "financial-services",
+    "credit services": "financial-services", "financial data & stock exchanges": "financial-services",
+    "mortgage finance": "financial-services", "shell companies": "financial-services",
+    "financial conglomerates": "financial-services",
+    # 헬스케어 → pharma-biotech / health-equip
+    "biotechnology": "pharma-biotech", "drug manufacturers - general": "pharma-biotech",
+    "drug manufacturers - specialty & generic": "pharma-biotech", "diagnostics & research": "pharma-biotech",
+    "health information services": "health-equip", "healthcare plans": "health-equip",
+    "medical care facilities": "health-equip", "medical devices": "health-equip",
+    "medical distribution": "health-equip", "medical instruments & supplies": "health-equip",
+    # 산업재 → capital-goods / transportation / comm-services
+    "aerospace & defense": "capital-goods", "building products & equipment": "capital-goods",
+    "conglomerates": "capital-goods", "electrical equipment & parts": "capital-goods",
+    "engineering & construction": "capital-goods", "farm & heavy construction machinery": "capital-goods",
+    "industrial distribution": "capital-goods", "specialty industrial machinery": "capital-goods",
+    "tools & accessories": "capital-goods", "metal fabrication": "capital-goods",
+    "airlines": "transportation", "integrated freight & logistics": "transportation",
+    "railroads": "transportation", "trucking": "transportation", "airports & air services": "transportation",
+    "marine shipping": "transportation",
+    "consulting services": "comm-services", "rental & leasing services": "comm-services",
+    "security & protection services": "comm-services", "specialty business services": "comm-services",
+    "waste management": "comm-services", "pollution & treatment controls": "comm-services",
+    # 부동산 → realestate-mgmt (REIT 는 별도 접두 판정)
+    "real estate services": "realestate-mgmt", "real estate - development": "realestate-mgmt",
+    "real estate - diversified": "realestate-mgmt",
+    # 기술 → tech-hardware / software / semiconductors
+    "communication equipment": "tech-hardware", "computer hardware": "tech-hardware",
+    "consumer electronics": "tech-hardware", "electronic components": "tech-hardware",
+    "scientific & technical instruments": "tech-hardware", "electronic distribution & wholesalers": "tech-hardware",
+    "information technology services": "software", "software - application": "software",
+    "software - infrastructure": "software", "software - services": "software",
+    "semiconductor equipment & materials": "semiconductors", "semiconductors": "semiconductors",
+    "solar": "semiconductors",
+    # 유틸리티 → utilities
+    "utilities - diversified": "utilities", "utilities - independent power producers": "utilities",
+    "utilities - regulated electric": "utilities", "utilities - regulated gas": "utilities",
+    "utilities - regulated water": "utilities", "utilities - renewable": "utilities",
+}
+
 YF_SECTOR_TO_PROPHET = {
-    "Technology": "tech",
-    "Healthcare": "healthcare",
-    "Financial Services": "finance",
-    "Consumer Cyclical": "cons-disc",
-    "Consumer Defensive": "cons-stap",
-    "Communication Services": "comm",
-    "Industrials": "industrial",
+    "Technology": "software",
+    "Healthcare": "health-equip",
+    "Financial Services": "financial-services",
+    "Consumer Cyclical": "disc-retail",
+    "Consumer Defensive": "food-bev",
+    "Communication Services": "media",
+    "Industrials": "capital-goods",
     "Basic Materials": "materials",
     "Energy": "energy",
     "Utilities": "utilities",
-    "Real Estate": "realestate",
+    "Real Estate": "reits",
 }
 
 TICKER_SECTOR = {}
 for _t in ("AMD", "NVDA", "AVGO", "QCOM", "TXN", "MU", "AMAT", "LRCX", "KLAC", "ASML", "TSM", "ARM", "MRVL",
            "ON", "SWKS", "QRVO", "NXPI", "ADI", "MCHP", "TER", "ENTG", "ONTO", "CAMT", "ACLS", "ALAB", "CRDO",
            "SMCI", "WOLF", "INTC", "GFS", "SOXX", "SMH"):
-    TICKER_SECTOR[_t] = "semi-ai"
+    TICKER_SECTOR[_t] = "semiconductors"
 for _t in ("COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "BITF", "GLXY", "BMNR", "XRPN", "IBIT"):
     TICKER_SECTOR[_t] = "crypto"
 for _t in ("SPY", "DIA", "IWM", "QQQ", "TLT"):
@@ -416,9 +494,30 @@ def sector_for_stock(ticker: str, sector: str | None, industry: str | None, prop
         return TICKER_SECTOR[t]
     if t in prophet_tickers:
         return prophet_tickers[t]
-    ind = str(industry or "").lower()
-    if "semiconductor" in ind or "solar" in ind:
-        return "semi-ai"
+    ind = str(industry or "").strip().lower()
+    if ind:
+        if ind.startswith("reit"):
+            return "reits"
+        if ind in YF_INDUSTRY_TO_PROPHET:
+            return YF_INDUSTRY_TO_PROPHET[ind]
+        if "semiconductor" in ind or "solar" in ind:
+            return "semiconductors"
+        if "software" in ind or "information technology services" in ind:
+            return "software"
+        if "insurance" in ind:
+            return "insurance"
+        if "bank" in ind:
+            return "banks"
+        if "biotech" in ind or "drug manufacturers" in ind:
+            return "pharma-biotech"
+        if "medical" in ind or "health" in ind:
+            return "health-equip"
+        if "railroad" in ind or "trucking" in ind or "airline" in ind or "freight" in ind:
+            return "transportation"
+        if "aerospace" in ind or "defense" in ind:
+            return "capital-goods"
+        if "reit" in ind or "real estate" in ind:
+            return "reits" if "service" not in ind else "realestate-mgmt"
     if sector in YF_SECTOR_TO_PROPHET:
         return YF_SECTOR_TO_PROPHET[sector]
     return None
@@ -478,10 +577,39 @@ def _latest_derivatives(pred_doc: dict | None, hist_doc: dict | None):
     return out, hist_last, updated
 
 
+def _compact_sector_smart_money(sm: dict | None) -> dict | None:
+    """예언자 sectors.json 의 smart_money → quant 교차 컨텍스트용 축약."""
+    if not isinstance(sm, dict):
+        return None
+    ins = sm.get("insider") or {}
+    fl = sm.get("flow") or {}
+    ea = sm.get("earnings") or {}
+    an = sm.get("analyst") or {}
+    out: dict = {}
+    if ins.get("available"):
+        out["insider"] = {k: ins.get(k) for k in (
+            "buy_count", "sell_count", "buy_sell_ratio", "net_shares", "net_buying", "verdict", "tone", "summary")}
+    if fl:
+        out["flow"] = {k: fl.get(k) for k in (
+            "symbol", "flow_20d_usd_b", "flow_ratio_20d_pct", "volume_ratio_20d", "price_20d_pct",
+            "direction", "tone", "summary")}
+    if ea.get("available"):
+        out["earnings"] = {k: ea.get(k) for k in (
+            "avg_surprise_pct", "median_surprise_pct", "beat_count", "total", "beat_ratio_pct", "summary")}
+    if an.get("available"):
+        out["analyst"] = {k: an.get(k) for k in (
+            "window_days", "window_start", "window_end", "window_fallback", "actions", "up", "down",
+            "up_down_ratio", "pt_raises", "pt_lowers", "target_change_pct", "consensus_upside_pct", "summary")}
+    out["summary"] = sm.get("summary")
+    out["as_of"] = sm.get("as_of")
+    return out or None
+
+
 def build_cross_context() -> dict:
     """다른 앱 공개 JSON 4개를 읽어 교차 컨텍스트 묶음을 만든다 (실패 항목은 None)."""
     ctx = {"fetched_at": dt.datetime.now(KST).isoformat(timespec="seconds"), "crash": None,
            "crash_prophet": None, "sectors": {}, "prophet_tickers": {}, "derivatives": {},
+           "ticker_smart_money": {}, "smart_updated_at": None,
            "deriv_updated_at": None, "errors": []}
 
     crash_payload = fetch_json(CRASH_DATA_URL)
@@ -500,7 +628,9 @@ def build_cross_context() -> dict:
                 continue
             w = sec.get("weather") or {}
             cal = (sec.get("future") or {}).get("calibrated") or {}
-            ctx["sectors"][sec["id"]] = {
+            sm = sec.get("smart_money") or {}
+            sm_out = _compact_sector_smart_money(sm)
+            sec_obj = {
                 "name": sec.get("name") or sec["id"],
                 "icon": sec.get("icon") or "",
                 "score": w.get("score"),
@@ -511,10 +641,21 @@ def build_cross_context() -> dict:
                 "expected12mPct": cal.get("expected_12m_pct"),
                 "direction": cal.get("direction"),
             }
+            if sm_out:
+                sec_obj["smartMoney"] = sm_out
+            ctx["sectors"][sec["id"]] = sec_obj
+            for tk, row in (sm.get("tickers") or {}).items():
+                if not isinstance(row, dict):
+                    continue
+                compact = {k: row.get(k) for k in ("insider", "earnings", "analyst") if row.get(k)}
+                if compact:
+                    ctx["ticker_smart_money"][str(tk).upper()] = {"sectorId": sec["id"], **compact}
             for t in sec.get("tickers") or []:
                 k = str(t).upper()
                 ctx["prophet_tickers"].setdefault(k, sec["id"])
                 ctx["prophet_tickers"].setdefault(k.replace(".KS", "").replace(".KQ", ""), sec["id"])
+        sm_meta = prop.get("smart_money") or {}
+        ctx["smart_updated_at"] = sm_meta.get("updated_at") or (prop.get("meta") or {}).get("updated_at_kst")
         cr = prop.get("crash_radar") or {}
         if cr.get("score") is not None:
             ctx["crash_prophet"] = {
@@ -560,6 +701,15 @@ def cross_meta(ctx: dict) -> dict:
         "crash": crash_out,
         "crashProphetCheck": ctx.get("crash_prophet"),
         "sectors": ctx.get("sectors") or {},
+        "smartMoney": {
+            "source": PROPHET_SECTORS_URL,
+            "updatedAt": ctx.get("smart_updated_at"),
+            "sectors": sum(1 for v in (ctx.get("sectors") or {}).values() if v.get("smartMoney")),
+            "tickers": len(ctx.get("ticker_smart_money") or {}),
+            "sources": ["SEC EDGAR Form 4 (내부자 시장 매수 P·매도 S, 최근 30일)",
+                        "Yahoo Finance ETF/대표종목 20일 자금 흐름 근사(Chaikin Money Flow)",
+                        "yfinance 실적 서프라이즈(earnings_history)·애널리스트 목표가/등급 변경(upgrades_downgrades)"],
+        },
         "derivatives": {
             "source": DR_PREDICTIONS_URL, "app": DR_APP_URL,
             "updatedAt": ctx.get("deriv_updated_at"),
@@ -567,7 +717,7 @@ def cross_meta(ctx: dict) -> dict:
         },
         "sources": [CRASH_DATA_URL, PROPHET_SECTORS_URL, DR_PREDICTIONS_URL, DR_HISTORY_URL],
         "errors": ctx.get("errors") or [],
-        "notes": "교차 컨텍스트 — market-crash-alert 위험지수, 예언자 15개 섹터 기상·기대수익률, 파생 레이더 최신 옵션 벽·GEX·Max Pain·PCR. 기존 4팩터 점수 공식과는 별개이며 참고용입니다.",
+        "notes": "교차 컨텍스트 — market-crash-alert 위험지수, 예언자 28개 산업군(GICS 25 + 거시·크립토·한국) 기상·기대수익률·스마트머니(SEC 내부자·ETF 자금흐름·실적 서프라이즈·애널리스트 목표가), 파생 레이더 최신 옵션 벽·GEX·Max Pain·PCR. 기존 4팩터 점수 공식과는 별개이며 참고용입니다.",
     }
 
 
@@ -582,15 +732,21 @@ def stock_cross(stock: dict, ctx: dict) -> dict | None:
                    "tier": s.get("tier"), "emoji": s.get("emoji"), "label": s.get("label"),
                    "expected3mPct": s.get("expected3mPct"), "expected12mPct": s.get("expected12mPct"),
                    "direction": s.get("direction")}
-    dkey = f"us:{str(stock.get('ticker') or '').upper()}"
+        if s.get("smartMoney"):
+            sec_out["smartMoney"] = s["smartMoney"]
+    tkey = str(stock.get("ticker") or "").upper()
+    tsm = (ctx.get("ticker_smart_money") or {}).get(tkey)
+    dkey = f"us:{tkey}"
     dv = (ctx.get("derivatives") or {}).get(dkey)
-    if not sec_out and not dv:
+    if not sec_out and not dv and not tsm:
         return None
     out = {}
     if sec_out:
         out["sector"] = sec_out
     if dv:
         out["deriv"] = dv
+    if tsm:
+        out["smartMoney"] = {k: tsm.get(k) for k in ("insider", "earnings", "analyst") if tsm.get(k)}
     return out
 
 

@@ -701,7 +701,8 @@ def main() -> int:
             "weightsDefault": {"quality": 40, "momentum": 35, "earnings": 25},
             "leaders": leaders,
             "sources": ["Yahoo Finance (yfinance)", "Wikipedia S&P 500 / Nasdaq-100 목록",
-                        "market-crash-alert · prophet · derivatives-radar 공개 JSON (교차 컨텍스트)"],
+                        "market-crash-alert · prophet(GICS 25+3=28개 산업군·스마트머니) · derivatives-radar 공개 JSON (교차 컨텍스트)",
+                        "SEC EDGAR Form 4 내부자 · ETF 자금흐름 근사 · yfinance 실적 서프라이즈/애널리스트 목표가 변경 (prophet 경유)"],
             "notes": "모든 수치는 무료 소스에서 수집한 실제 데이터이며, 수집 불가 항목은 null 입니다. crossContext 는 다른 앱 공개 JSON을 함께 읽은 참고용 교차 값이고 기존 4팩터 점수 공식과는 별개입니다.",
         },
         "stocks": stocks,
@@ -714,7 +715,9 @@ def main() -> int:
         n_cross = attach_cross_context(payload, cctx)
         cm = payload["meta"]["crossContext"]
         cr = cm.get("crash") or {}
+        sm_meta = cm.get("smartMoney") or {}
         print(f"[cross] 크래시 {cr.get('score')}/100 {cr.get('band_label') or ''} · 섹터 {len(cm.get('sectors') or {})}개 "
+              f"· 스마트머니 {sm_meta.get('sectors', 0)}개 섹터/{sm_meta.get('tickers', 0)}종목 "
               f"· 파생 {cm['derivatives'].get('symbols')}종목 · crossContext {n_cross}종목"
               + (f" · 경고 {cm['errors']}" if cm.get("errors") else ""), flush=True)
     except Exception as e:  # noqa: BLE001

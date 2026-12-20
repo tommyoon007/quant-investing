@@ -744,7 +744,7 @@
   function crossOf(s) {
     const cx = s && s.crossContext;
     if (!cx) return null;
-    return { sector: cx.sector || null, deriv: cx.deriv || null };
+    return { sector: cx.sector || null, deriv: cx.deriv || null, smartMoney: cx.smartMoney || null };
   }
 
   function crashPillHTML() {
@@ -791,15 +791,27 @@
     return out.join('');
   }
 
+  function smUsdB(v) {
+    if (!isNum(v)) return '—';
+    return `${v > 0 ? '+' : v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}B`;
+  }
+
   function crossKvRows(s) {
     const cx = s && s.cross;
     if (!cx) return '';
     const h = [];
     const row = (k, v) => `<div class="kv-cross"><span>${esc(k)}</span><b>${v}</b></div>`;
     const sec = cx.sector;
+    const secSm = sec && sec.smartMoney ? sec.smartMoney : null;
     if (sec) {
       h.push(row('섹터 날씨', `${esc((sec.icon || '') + (sec.name || ''))} ${esc(sec.emoji || '')} ${num(sec.score, 1)}/100`));
       if (isNum(sec.expected3mPct)) h.push(row('섹터 3개월 기대', `${pct(sec.expected3mPct, 2)}${sec.direction ? ' · ' + esc(sec.direction) : ''}`));
+      if (secSm && secSm.flow) {
+        const f = secSm.flow;
+        const fr = isNum(f.flow_ratio_20d_pct) ? ` (${esc(f.direction || '')} ${f.flow_ratio_20d_pct > 0 ? '+' : ''}${f.flow_ratio_20d_pct.toFixed(1)}%)` : '';
+        const vr = isNum(f.volume_ratio_20d) ? ` · 거래량 ${f.volume_ratio_20d.toFixed(2)}x` : '';
+        h.push(row('섹터 자금흐름(20일)', `${esc(f.symbol || '')} ${esc(smUsdB(f.flow_20d_usd_b))}${fr}${vr}`));
+      }
     }
     const dv = cx.deriv;
     if (dv) {
@@ -807,6 +819,42 @@
       if (dv.maxPain != null) h.push(row('파생 Max Pain', `${num(dv.maxPain, 2)}${dv.pcr != null ? ' · PCR ' + num(dv.pcr, 2) : ''}`));
       if (dv.gexRegime) h.push(row('파생 GEX', `${esc(dv.gexRegime)}${dv.gexNetM != null ? ' · ' + dv.gexNetM + 'M' : ''}${dv.gexFlip != null ? ' · 플립 ' + num(dv.gexFlip, 2) : ''}`));
       if (dv.asOf) h.push(row('파생 기준일', `${esc(dv.asOf)}${isNum(dv.bull) ? ' · ' + dv.bull + '/' + dv.box + '/' + dv.bear + '%' : ''}`));
+    }
+    // 💰 예언자 스마트머니 — 종목 자체(미국 개별주) 우선, 없으면 해당 섹터 요약을 표시
+    const tsm = cx.smartMoney || null;
+    const ins = (tsm && tsm.insider) || (secSm && secSm.insider) || null;
+    if (ins) {
+      const b = isNum(ins.buy_count) ? ins.buy_count : ins.buys;
+      const sl = isNum(ins.sell_count) ? ins.sell_count : ins.sells;
+      const isTicker = !!(tsm && tsm.insider);
+      const ratio = isNum(ins.buy_sell_ratio) ? ` · 비율 ${ins.buy_sell_ratio.toFixed(2)}` : '';
+      const txt = ins.verdict === '거래 없음' ? '거래 없음' : `매수 ${b || 0} · 매도 ${sl || 0}${ratio} · ${ins.verdict || ''}`;
+      h.push(row(isTicker ? 'SEC 내부자(30일)' : '섹터 내부자(30일)', esc(txt)));
+    }
+    const ea = (tsm && tsm.earnings) || (secSm && secSm.earnings) || null;
+    if (ea) {
+      const isTicker = !!(tsm && tsm.earnings);
+      const parts = [];
+      if (isNum(ea.surprise_pct)) parts.push(`최근 분기 ${pct(ea.surprise_pct, 1)}${ea.quarter ? ' (' + esc(ea.quarter) + ')' : ''}`);
+      else if (isNum(ea.avg_surprise_pct)) parts.push(`평균 ${pct(ea.avg_surprise_pct, 1)}`);
+      if (isNum(ea.avg4_surprise_pct)) parts.push(`4분기 평균 ${pct(ea.avg4_surprise_pct, 1)}`);
+      if (isNum(ea.beat_count) && isNum(ea.total)) parts.push(`비트 ${ea.beat_count}/${ea.total}`);
+      else if (isNum(ea.beats) && isNum(ea.quarters)) parts.push(`4분기 비트 ${ea.beats}/${ea.quarters}`);
+      if (parts.length) h.push(row(isTicker ? '실적 서프라이즈' : '섹터 실적 서프라이즈', esc(parts.join(' · '))));
+    }
+    const ta = tsm && tsm.analyst ? tsm.analyst : null;
+    if (ta) {
+      const parts = [];
+      if (isNum(ta.actions_30d) && ta.actions_30d > 0) parts.push(`상향 ${ta.up_30d || 0} · 하향 ${ta.down_30d || 0}`);
+      if (isNum(ta.target_change_pct_30d)) parts.push(`목표가 ${pct(ta.target_change_pct_30d, 2)}`);
+      if (isNum(ta.consensus_upside_pct)) parts.push(`컨센서스 여력 ${pct(ta.consensus_upside_pct, 1)}`);
+      if (!parts.length) parts.push(`최근 30일 변경 0건${ta.latest_action_date ? ' (최신 기록 ' + ta.latest_action_date + ')' : ''}`);
+      h.push(row('애널리스트(30일)', esc(parts.join(' · '))));
+    } else if (secSm && secSm.analyst) {
+      const a = secSm.analyst;
+      const parts = [`${a.window_fallback ? '최신 ' : ''}${a.window_days || 30}일 상향 ${a.up || 0} · 하향 ${a.down || 0}`];
+      if (isNum(a.target_change_pct)) parts.push(`목표가 ${pct(a.target_change_pct, 2)}`);
+      h.push(row('섹터 애널리스트', esc(parts.join(' · '))));
     }
     return h.join('');
   }

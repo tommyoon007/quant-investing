@@ -50,13 +50,16 @@
 
 `scripts/collect.py` 가 `data/quant_data.json` 을 만들 때 `scripts/cross_context.py` 로 다른 앱의 공개 JSON을 읽어 교차 값을 함께 기록합니다 (실패해도 수집·점수는 그대로 진행).
 
+**스마트머니(예언자 경유, 2026-12-20 추가)**: 예언자가 매일 무료 소스로 수집하는 SEC Form 4 내부자 순매수·매도, 섹터 ETF 자금 흐름 근사치, 실적 서프라이즈, 최근 1개월 애널리스트 목표가·등급 변경을 종목/섹터 `crossContext` 에 함께 실어 상세 펼침 영역에 표시합니다. 기존 4팩터·`🎯 한박자 선행` 점수 공식은 그대로 유지합니다.
+
 | 출처 | 읽는 것 | 어디에 |
 |---|---|---|
 | `market-crash-alert` `data.json` | 미국 증시 폭락 위험지수(0~100)·등급·VIX·VVIX·HY OAS (app.js 공식의 파이썬 포트로 직접 계산) | `meta.crossContext.crash` → 상단 `🛡️ 크래시 30 · 관심` 배지 |
-| `prophet` `sectors.json` | 15개 섹터 기상 온도·이모지·라벨·티어, 3개월/12개월 보정 기대수익률 (crash_radar 동일 여부 교차 확인) | `meta.crossContext.sectors` / 각 종목 `crossContext.sector` → 카드의 `🧠반도체·AI ☀️ 62` 배지 |
+| `prophet` `sectors.json` | GICS 25개 산업군 + 거시·크립토·한국 = 28개 산업군 기상 온도·이모지·라벨·티어, 3개월/12개월 보정 기대수익률 (crash_radar 동일 여부 교차 확인) | `meta.crossContext.sectors` / 각 종목 `crossContext.sector` → 카드의 `🧠반도체·장비 ☀️ 62` 배지 |
+| `prophet` `smart_money` | SEC Form 4 내부자 매수(P)/매도(S) 최근 30일, 섹터 ETF·대표종목 20일 달러 자금 흐름(Chaikin Money Flow), 최근 분기 실적 서프라이즈, 애널리스트 목표가·등급 변경(30일) | `meta.crossContext.smartMoney` / `sectors[id].smartMoney` / 종목별 `crossContext.smartMoney` → 카드를 펼치면 `섹터 자금흐름(20일)`·`SEC 내부자(30일)`·`실적 서프라이즈`·`애널리스트(30일)` 줄 |
 | `derivatives-radar` `predictions.json`·`history.json` | 종목별 최신 스냅샷의 콜 벽·풋 벽·Max Pain·PCR·GEX·확률 | `meta.crossContext.derivatives` / 종목 `crossContext.deriv` → `파생 콜벽/풋벽 · MP` 배지·상세 |
 
-- 섹터 매핑: 반도체·AI 종목 → `semi-ai`, MSTR·COIN·채굴주 → `crypto`, 나머지는 yfinance sector(GICS 11개) → 예언자 섹터.
+- 섹터 매핑: yfinance `industry` 를 28개 예언자 산업군(GICS 25개 Industry Group)에 정밀 매핑(115개 업종 전부 커버, 미매핑 0). 예언자 대표 바스켓 종목은 티커 직접 매핑, 반도체 → `semiconductors`, MSTR·COIN·채굴주 → `crypto`, 지수·ETF → `macro`.
 - 기존 4팩터·`🎯 한박자 선행` 점수 공식과 필터는 그대로이며, 교차 값은 참고용 배지·상세에만 씁니다.
 
 ## ⚡ 실시간 시세 반영
