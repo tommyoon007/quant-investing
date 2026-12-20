@@ -324,6 +324,7 @@
       warns: buildWarns(t, q, e),
       exits: exitSignals(s),
       signal: timingSignalPack(s),
+      cross: crossOf(s),
       inZone: inBuyZone(s),
       live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
@@ -371,6 +372,7 @@
       exits: exitSignals(s),
       signal,
       inZone: inBuyZone(s),
+      cross: crossOf(s),
       live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
       stop10: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null,
@@ -602,6 +604,7 @@
       spark: downsample(t.spark, 40),
       exits: exitSignals(s),
       signal: sig,
+      cross: crossOf(s),
       live: t.liveAt || null,
       stop8: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop1) / 100 : null,
       stop10: isNum(t.price) ? t.price * (100 + EXIT_RULES.stop2) / 100 : null,
@@ -737,6 +740,77 @@
     return `<span class="badge ${kind || ''}"><i>${esc(label)}</i>${esc(value)}</span>`;
   }
 
+  /* ───────────── 🔗 교차 배지 (예언자 섹터 기상 · 파생 레이더 옵션 벽/GEX) ───────────── */
+  function crossOf(s) {
+    const cx = s && s.crossContext;
+    if (!cx) return null;
+    return { sector: cx.sector || null, deriv: cx.deriv || null };
+  }
+
+  function crashPillHTML() {
+    const m = (state.data && state.data.meta) || {};
+    const cr = (m.crossContext || {}).crash;
+    if (!cr || !isNum(cr.score)) return '';
+    const sc = cr.score;
+    const tone = sc >= 62 ? 'hi' : (sc >= 34 ? 'mid' : 'lo');
+    const band = cr.band_label || cr.status_text || '';
+    const tip = `market-crash-alert 미국 증시 폭락 위험지수 ${sc}/100 · ${band}` +
+      (cr.band_meaning ? ` — ${cr.band_meaning}` : '') +
+      (cr.latest_observation ? ` · 기준일 ${cr.latest_observation}` : '') +
+      (isNum(cr.vix) ? ` · VIX ${cr.vix}` : '') + (isNum(cr.vvix) ? ` · VVIX ${cr.vvix}` : '') +
+      (cr.updated_at_kst ? ` · ${cr.updated_at_kst}` : '');
+    return `<span class="pill crash ${tone}" title="${esc(tip)}">🛡️ 크래시 <b class="num">${esc(sc)}</b> · ${esc(band)}</span>`;
+  }
+
+  function crossBadges(s) {
+    const cx = s && s.cross;
+    if (!cx) return '';
+    const out = [];
+    const sec = cx.sector;
+    if (sec && isNum(sec.score)) {
+      const nm = `${sec.icon || ''}${sec.name || '섹터'}`.trim();
+      const tip = `${sec.name} 섹터 기상 온도 ${num(sec.score, 1)}/100 (${sec.label || ''})` +
+        (isNum(sec.expected3mPct) ? ` · 3개월 기대 ${pct(sec.expected3mPct, 2)}${sec.direction ? ' (' + sec.direction + ')' : ''}` : '') +
+        (isNum(sec.expected12mPct) ? ` · 12개월 기대 ${pct(sec.expected12mPct, 2)}` : '') +
+        ' · 예언자 공개 JSON';
+      out.push(`<span class="badge cross" title="${esc(tip)}"><i>${esc(nm)}</i>${esc(sec.emoji || '')} ${esc(num(sec.score, 0))}</span>`);
+    }
+    const dv = cx.deriv;
+    if (dv) {
+      const bits = [];
+      if (isNum(dv.callWall) && isNum(dv.putWall)) bits.push(`콜벽 ${num(dv.callWall, 2)} / 풋벽 ${num(dv.putWall, 2)}`);
+      if (isNum(dv.maxPain)) bits.push(`MP ${num(dv.maxPain, 2)}`);
+      if (isNum(dv.pcr)) bits.push(`PCR ${num(dv.pcr, 2)}`);
+      if (dv.gexRegime) bits.push(`GEX ${dv.gexRegime === 'positive' ? '+' : (dv.gexRegime === 'negative' ? '−' : '')}${isNum(dv.gexNetM) ? ' ' + dv.gexNetM.toFixed(1) : ''}`);
+      if (bits.length) {
+        const tip = `파생 레이더(${dv.asOf || '—'}) 최신 스냅샷 — ${bits.join(' · ')}` +
+          (isNum(dv.upper) && isNum(dv.lower) ? ` · 경계 ${num(dv.lower, 2)}~${num(dv.upper, 2)}` : '');
+        out.push(`<span class="badge cross deriv" title="${esc(tip)}"><i>파생</i>${esc(bits.slice(0, 2).join(' · '))}</span>`);
+      }
+    }
+    return out.join('');
+  }
+
+  function crossKvRows(s) {
+    const cx = s && s.cross;
+    if (!cx) return '';
+    const h = [];
+    const row = (k, v) => `<div class="kv-cross"><span>${esc(k)}</span><b>${v}</b></div>`;
+    const sec = cx.sector;
+    if (sec) {
+      h.push(row('섹터 날씨', `${esc((sec.icon || '') + (sec.name || ''))} ${esc(sec.emoji || '')} ${num(sec.score, 1)}/100`));
+      if (isNum(sec.expected3mPct)) h.push(row('섹터 3개월 기대', `${pct(sec.expected3mPct, 2)}${sec.direction ? ' · ' + esc(sec.direction) : ''}`));
+    }
+    const dv = cx.deriv;
+    if (dv) {
+      if (dv.callWall != null || dv.putWall != null) h.push(row('파생 콜벽 / 풋벽', `${dv.callWall != null ? num(dv.callWall, 2) : '—'} / ${dv.putWall != null ? num(dv.putWall, 2) : '—'}`));
+      if (dv.maxPain != null) h.push(row('파생 Max Pain', `${num(dv.maxPain, 2)}${dv.pcr != null ? ' · PCR ' + num(dv.pcr, 2) : ''}`));
+      if (dv.gexRegime) h.push(row('파생 GEX', `${esc(dv.gexRegime)}${dv.gexNetM != null ? ' · ' + dv.gexNetM + 'M' : ''}${dv.gexFlip != null ? ' · 플립 ' + num(dv.gexFlip, 2) : ''}`));
+      if (dv.asOf) h.push(row('파생 기준일', `${esc(dv.asOf)}${isNum(dv.bull) ? ' · ' + dv.bull + '/' + dv.box + '/' + dv.bear + '%' : ''}`));
+    }
+    return h.join('');
+  }
+
   function zoneKind(v) {
     if (!isNum(v)) return '';
     return v >= 0 && v <= 10 ? 'pos zone' : (v >= 0 ? 'pos' : 'neg');
@@ -840,6 +914,7 @@
     h.push(badge('1년', pct(s.ret12m), isNum(s.ret12m) ? (s.ret12m >= 0 ? 'pos' : 'neg') : ''));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', isNum(s.pe) && s.pe >= 60 ? 'neg' : ''));
     h.push(priceBadges(s));
+    h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
     h.push(`<p class="reason">${esc(s.reason || '')}</p>`);
@@ -862,6 +937,7 @@
     h.push(kvRow('ROE', pct(s.roe)));
     h.push(kvRow('다음 실적', esc(s.nextEarnings || '—')));
     h.push(kvRow('정배열', s.align ? '150>300' : (s.above300 ? '300선 위' : '—')));
+    h.push(crossKvRows(s));
     h.push(`</div>`);
     h.push(stopLine(s));
     h.push(`<p class="more-hint">카드를 다시 누르면 접혀요.</p>`);
@@ -913,6 +989,7 @@
     h.push(badge('300선', pct(s.d300), zoneKind(s.d300)));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', isNum(s.pe) && s.pe <= 20 ? 'pos' : (isNum(s.pe) && s.pe >= 40 ? 'neg' : '')));
     h.push(priceBadges(s));
+    h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
     h.push(`<div class="checks">${checksHTML(s.star)}</div>`);
@@ -936,6 +1013,7 @@
     h.push(kvRow('ROE', pct(s.roe)));
     h.push(kvRow('1년 수익률', pct(s.ret12m)));
     h.push(kvRow('다음 실적', esc(s.nextEarnings || '—')));
+    h.push(crossKvRows(s));
     h.push(`</div>`);
     h.push(stopLine(s));
     h.push(`<div class="subs" style="margin-top:9px">`);
@@ -972,6 +1050,7 @@
     h.push(badge('300선', pct(s.d300), zoneKind(s.d300)));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', ''));
     h.push(priceBadges(s));
+    h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
     h.push(`<p class="why">${esc(s.why)}</p>`);
@@ -985,6 +1064,7 @@
     h.push(kvRow('전고점까지 여력', esc(highText(s))));
     h.push(kvRow('1년 수익률', pct(s.ret12m)));
     h.push(kvRow('종합 점수', num(s.score)));
+    h.push(crossKvRows(s));
     h.push(`</div>`);
     h.push(stopLine(s));
     h.push(`<p class="more-hint">카드를 다시 누르면 접혀요.</p>`);
@@ -1040,6 +1120,7 @@
     h.push(kvRow('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—'));
     h.push(kvRow('이동평균 배열', esc(align)));
     h.push(kvRow('종합 점수', num(s.score)));
+    h.push(crossKvRows(s));
     h.push(`</div>`);
     if (s.signal && s.signal.why) h.push(`<p class="why">${esc(s.signal.why)}</p>`);
     else if (s.why) h.push(`<p class="why">${esc(s.why)}</p>`);
@@ -1068,6 +1149,7 @@
     const el = $('#metaRow');
     if (!el) return;
     el.innerHTML =
+      crashPillHTML() +
       `<span class="pill">기준일 <b class="num" style="margin-left:4px;color:var(--text)">${esc(m.as_of || '—')}</b></span>` +
       `<span class="pill">${esc((m.generated_at || '—').replace(' KST', ''))} 갱신</span>` +
       `<span class="pill">통과 <b class="num" style="margin-left:4px;color:var(--pos)">${esc(state.rows.length)}</b> / ${esc(m.count || state.stocks.length)}종목</span>` +

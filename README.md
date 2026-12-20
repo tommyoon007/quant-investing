@@ -46,6 +46,19 @@
 | 150선 · 300선 · 주150 · 주300 | 일봉 150일선·300일선, 주봉 150주선·300주선 대비 이격률. **0~+10%는 초록(지지 구간)** |
 | RSI · EPS · PER | RSI(14) · 최근 분기 EPS 서프라이즈 · PER(TTM) |
 
+## 🔗 교차 배지 · crossContext (다른 앱 공개 JSON 공유)
+
+`scripts/collect.py` 가 `data/quant_data.json` 을 만들 때 `scripts/cross_context.py` 로 다른 앱의 공개 JSON을 읽어 교차 값을 함께 기록합니다 (실패해도 수집·점수는 그대로 진행).
+
+| 출처 | 읽는 것 | 어디에 |
+|---|---|---|
+| `market-crash-alert` `data.json` | 미국 증시 폭락 위험지수(0~100)·등급·VIX·VVIX·HY OAS (app.js 공식의 파이썬 포트로 직접 계산) | `meta.crossContext.crash` → 상단 `🛡️ 크래시 30 · 관심` 배지 |
+| `prophet` `sectors.json` | 15개 섹터 기상 온도·이모지·라벨·티어, 3개월/12개월 보정 기대수익률 (crash_radar 동일 여부 교차 확인) | `meta.crossContext.sectors` / 각 종목 `crossContext.sector` → 카드의 `🧠반도체·AI ☀️ 62` 배지 |
+| `derivatives-radar` `predictions.json`·`history.json` | 종목별 최신 스냅샷의 콜 벽·풋 벽·Max Pain·PCR·GEX·확률 | `meta.crossContext.derivatives` / 종목 `crossContext.deriv` → `파생 콜벽/풋벽 · MP` 배지·상세 |
+
+- 섹터 매핑: 반도체·AI 종목 → `semi-ai`, MSTR·COIN·채굴주 → `crypto`, 나머지는 yfinance sector(GICS 11개) → 예언자 섹터.
+- 기존 4팩터·`🎯 한박자 선행` 점수 공식과 필터는 그대로이며, 교차 값은 참고용 배지·상세에만 씁니다.
+
 ## ⚡ 실시간 시세 반영
 
 헤더의 **⚡ 실시간** 버튼을 누르면 지금 화면에 걸린 종목(⭐ 종목 추천 + 📊 한박자 선행 TOP 10 + 🎯 매매 타이밍 세 그룹 미리보기, 중복 제거 40~50종목)의 현재가를 받아
@@ -96,6 +109,7 @@ python scripts/collect.py --no-cache # 캐시 무시
 - 유니버스: S&P 500(위키) + Nasdaq-100(위키) + 반도체·AI·비트코인 관련주 보강 목록
 - 수집 실패 종목·항목은 **건너뛰거나 null** 로 저장합니다. 추정·더미 값은 넣지 않습니다.
 - 개별 종목 펀더멘털은 `scripts/.cache/` 에 20시간 캐시되어 재실행이 빠릅니다. (커밋 제외)
+- `scripts/cross_context.py`: market-crash-alert · prophet · derivatives-radar 공개 JSON 교차 컨텍스트 수집·매핑 (실패 시 해당 값만 null)
 
 ## 구조
 

@@ -89,6 +89,11 @@
     border:1px solid var(--line);background:var(--surface);
     padding:3px 9px;border-radius:999px;white-space:nowrap;
   }
+  /* 🔗 시장 크래시 위험지수 배지 (market-crash-alert 공개 JSON) */
+  .pill.crash b{font-variant-numeric:tabular-nums}
+  .pill.crash.lo{border-color:rgba(61,220,151,.35);color:var(--pos);background:var(--pos-soft)}
+  .pill.crash.mid{border-color:rgba(247,185,85,.38);color:var(--warn);background:var(--warn-soft)}
+  .pill.crash.hi{border-color:rgba(255,107,107,.45);color:var(--neg);background:var(--neg-soft)}
   .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:0 0 auto}
   .dot.live{background:var(--pos);box-shadow:0 0 8px var(--pos)}
   .dot.cache{background:var(--warn)}
@@ -341,6 +346,12 @@
   .exits{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
   .badge.warm{background:var(--warn-soft);border-color:rgba(247,185,85,.30);color:var(--warn)}  .badge.hot{background:var(--neg-soft);border-color:rgba(255,107,107,.42);color:var(--neg);box-shadow:inset 0 0 0 1px rgba(255,107,107,.18)}
   .badge.cut{background:var(--neg-soft);border-color:rgba(255,107,107,.34);color:var(--neg)}
+  /* 🔗 교차 배지 — 예언자 섹터 기상 · 파생 레이더 옵션 벽/GEX */
+  .badge.cross{border-style:dashed}
+  .badge.cross i{color:var(--accent)}
+  .badge.cross.deriv i{color:var(--warn)}
+  .sc-more .kv div.kv-cross,.trow-detail .kv div.kv-cross{grid-column:1 / -1}
+  .sc-more .kv div.kv-cross b,.trow-detail .kv div.kv-cross b{white-space:normal;text-align:right;font-family:'Pretendard',sans-serif}
   .stop-line{margin:6px 0 0;font-size:.7rem;line-height:1.55;color:var(--muted)}
   .stop-line b{color:var(--neg);font-weight:700}
 

@@ -31,6 +31,9 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cross_context import attach_cross_context, build_cross_context  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 CACHE_DIR = ROOT / "scripts" / ".cache"
@@ -697,11 +700,25 @@ def main() -> int:
             "missing": missing,
             "weightsDefault": {"quality": 40, "momentum": 35, "earnings": 25},
             "leaders": leaders,
-            "sources": ["Yahoo Finance (yfinance)", "Wikipedia S&P 500 / Nasdaq-100 목록"],
-            "notes": "모든 수치는 무료 소스에서 수집한 실제 데이터이며, 수집 불가 항목은 null 입니다.",
+            "sources": ["Yahoo Finance (yfinance)", "Wikipedia S&P 500 / Nasdaq-100 목록",
+                        "market-crash-alert · prophet · derivatives-radar 공개 JSON (교차 컨텍스트)"],
+            "notes": "모든 수치는 무료 소스에서 수집한 실제 데이터이며, 수집 불가 항목은 null 입니다. crossContext 는 다른 앱 공개 JSON을 함께 읽은 참고용 교차 값이고 기존 4팩터 점수 공식과는 별개입니다.",
         },
         "stocks": stocks,
     }
+
+    # 🔗 다른 앱 공개 JSON 과의 교차 컨텍스트 (실패해도 수집·점수는 그대로 진행)
+    print("[cross] market-crash-alert · prophet · derivatives-radar 교차 컨텍스트...", flush=True)
+    try:
+        cctx = build_cross_context()
+        n_cross = attach_cross_context(payload, cctx)
+        cm = payload["meta"]["crossContext"]
+        cr = cm.get("crash") or {}
+        print(f"[cross] 크래시 {cr.get('score')}/100 {cr.get('band_label') or ''} · 섹터 {len(cm.get('sectors') or {})}개 "
+              f"· 파생 {cm['derivatives'].get('symbols')}종목 · crossContext {n_cross}종목"
+              + (f" · 경고 {cm['errors']}" if cm.get("errors") else ""), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[cross] 교차 컨텍스트 생략(오류): {str(e)[:160]}", flush=True)
     OUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     size_mb = OUT_PATH.stat().st_size / 1024 / 1024
     print(f"[done] {len(stocks)} 종목 → {OUT_PATH} ({size_mb:.2f} MB) · as_of {as_of} "
