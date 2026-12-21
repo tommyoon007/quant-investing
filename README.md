@@ -54,7 +54,7 @@
 
 - 대상 선정: 포트폴리오 공개 티커 목록(`portfolio-manager/sec_tickers.json`)의 보유 종목 → `🎯 한박자 선행` 상위 10 → `⭐ 종목 추천` 6 → 종합 점수 상위 순으로 최대 25종목.
 - 종목당 **2크레딧**: 만기 목록 조회 1크레딧 → 0DTE 를 제외한 14~35일 사이의 가장 가까운 만기 1개 선택 → 그 만기만 체인 조회 1크레딧(과거 확정 세션 기준 1,000계약당 1크레딧, `strikeLimit` 으로 ATM 주변만 수신).
-- `MARKETDATA_API_KEY` 는 환경변수로만 읽고 출력·저장하지 않습니다. 키가 없거나 조회에 실패하면 해당 종목의 `options` 는 `null` 로 두고 수집은 그대로 진행합니다. (Free Forever 하루 100크레딧 안에서 돌아가도록 50크레딧으로 제한)
+- `MARKETDATA_API_KEY` 는 환경변수로만 읽고 출력·저장하지 않습니다. 키가 없거나 조회에 실패하면 새 값 대신 **직전 `data/quant_data.json` 의 `options` 를 기준일(`as_of`)로부터 7일 미만이면 그대로 유지**하고, 7일 이상 오래됐을 때만 비웁니다(`carryDays`·`carriedOver`·`droppedStale` 을 `meta.options` 에 기록). (Free Forever 하루 100크레딧 안에서 돌아가도록 50크레딧으로 제한)
 - 실적 발표 임박(D-N)은 yfinance `earnings_dates`/`calendar` 의 다음 실적일(`earnings.nextEarnings`)로 계산합니다. MarketData.app earnings 엔드포인트는 유료 플랜 전용이라 사용하지 않습니다.
 
 ## 🔗 교차 배지 · crossContext (다른 앱 공개 JSON 공유)

@@ -11,6 +11,8 @@
 1크레딧 = 2크레딧, 하루 OPTION_TARGET_MAX(25)종목 · OPTION_BUDGET(50)크레딧 이내로 제한한다.
 만기는 0DTE 를 제외한 14~35질 사이의 가장 가까운 만기 1개를 골라 그 만기만 조회한다.
 키가 없거나 실패하면 그 종목의 options 는 null 로 두고 수집은 그대로 진행한다.
+단, 직전 data/quant_data.json 에 저장된 options 가 기준일(as_of)로부터 OPTION_CARRY_DAYS(7)일
+미만이면 키 없음·조회 실패와 무관하게 그대로 유지(보존)한다. 7일 이상 오래됐을 때만 비운다.
 실적 발표 임박(D-N)은 yfinance earnings_dates/calendar 의 다음 실적일로 계산한다.
 
 원칙
@@ -62,6 +64,7 @@ OPTION_BUDGET = 50                          # 하루 최대 크레딧 — 무료
 OPTION_MIN_DTE = 14                         # 만기 선택 범위 — 0DTE·단기 만기 제외(변동폭이 너무 작아 정보 가치가 낮음)
 OPTION_MAX_DTE = 35                         # 14~35질 사이의 가장 가까운 만기 1개만 체인 조회
 OPTION_STRIKE_LIMIT = 15                    # ATM 주변 행사가만 수신 → 계약 1,000개 미만로 1크레딧 보장(역사적 체인 1크레딧/1,000계약)
+OPTION_CARRY_DAYS = 7                       # 키 없음·조회 실패 시 직전 options 보존 기간 — 기준일(as_of)로부터 이 일수 미만이면 유지, 이상이면 비움
 OPTION_CACHE_HOURS = 20                     # 같은 기준일 재실행 시 크레딧 재소모 방지
 HOLDINGS_URL = "https://tommyoon007.github.io/portfolio-manager/sec_tickers.json"  # 공개 보유 티커 목록(수량·평단 없음)
 EARNINGS_SOON_DAYS = 14                     # 실적 임박 기준 (D-14 이내)
@@ -1047,21 +1050,76 @@ def fetch_option_expected_move(sym: str, as_of: str, quota: OptionQuota) -> dict
     return parsed
 
 
-def enrich_options(stocks: list[dict], as_of: str | None) -> dict:
-    """최종 상위 추천 + 보유 종목에 옵션 예상 변동폭(±%)을 붙인다. 키 없음·실패 시에도 수집은 계속."""
+def _option_age_days(opt: dict, ref_date: str) -> int | None:
+    """직전 options 의 기준일(asOf)부터 새 데이터 기준일(ref_date)까지 지난 일수."""
+    asof = str((opt or {}).get("asOf") or "")[:10]
+    try:
+        return (datetime.strptime(ref_date[:10], "%Y-%m-%d").date()
+                - datetime.strptime(asof, "%Y-%m-%d").date()).days
+    except Exception:
+        return None
+
+
+def _prev_options_map(prev_doc: dict | None) -> tuple[dict, str | None]:
+    """직전 quant_data.json 에서 {ticker: options} 와 옵션 기준일을 꺼낸다."""
+    if not isinstance(prev_doc, dict):
+        return {}, None
+    prev_meta_asof = ((prev_doc.get("meta") or {}).get("options") or {}).get("asOf")
+    out: dict[str, dict] = {}
+    for ps in prev_doc.get("stocks") or []:
+        if not isinstance(ps, dict):
+            continue
+        o = ps.get("options")
+        if isinstance(o, dict) and o.get("expectedMovePct") is not None:
+            if not o.get("asOf") and prev_meta_asof:
+                o = dict(o)
+                o["asOf"] = prev_meta_asof
+            out[ps.get("ticker")] = o
+    return out, prev_meta_asof
+
+
+def enrich_options(stocks: list[dict], as_of: str | None, prev_doc: dict | None = None) -> dict:
+    """최종 상위 추천 + 보유 종목에 옵션 예상 변동폭(±%)을 붙인다. 키 없음·실패 시에도 수집은 계속.
+
+    직전 quant_data.json 의 options 는 키가 없거나 그 종목 조회가 실패해도 기준일(as_of)부터
+    OPTION_CARRY_DAYS(7)일 미만이면 그대로 유지하고, 7일 이상 오래됐을 때만 비운다.
+    """
     meta = {
         "source": "MarketData.app", "asOf": None, "budget": OPTION_BUDGET, "creditsUsed": 0,
-        "requests": 0, "targets": [], "ok": 0, "failed": 0,
+        "requests": 0, "targets": [], "ok": 0, "failed": 0, "carriedOver": 0, "droppedStale": 0,
         "targetMax": OPTION_TARGET_MAX, "minDte": OPTION_MIN_DTE, "maxDte": OPTION_MAX_DTE,
-        "earningsSoonDays": EARNINGS_SOON_DAYS,
+        "carryDays": OPTION_CARRY_DAYS, "earningsSoonDays": EARNINGS_SOON_DAYS,
         "note": None,
     }
+    prev_by_tk, prev_meta_asof = _prev_options_map(prev_doc)
+    ref_date = (as_of or prev_meta_asof or datetime.now(KST).strftime("%Y-%m-%d"))[:10]
+
+    def carry_over() -> None:
+        """새로 못 받은 종목은 직전 options 가 신선(< OPTION_CARRY_DAYS일)할 때만 유지."""
+        for s in stocks:
+            if s.get("options"):
+                continue
+            prev = prev_by_tk.get(s["ticker"])
+            if not prev:
+                continue
+            age = _option_age_days(prev, ref_date)
+            if age is not None and age < OPTION_CARRY_DAYS:
+                s["options"] = prev
+                meta["carriedOver"] += 1
+            else:
+                meta["droppedStale"] += 1
+
     if not os.environ.get(MD_KEY_ENV):
-        meta["note"] = f"{MD_KEY_ENV} 환경변수가 없어 옵션 예상 변동폭은 생략(null)"
+        carry_over()
+        meta["asOf"] = prev_meta_asof
+        meta["note"] = (f"{MD_KEY_ENV} 환경변수가 없어 직전 options {meta['carriedOver']}종목 유지"
+                        f"(7일 경과 {meta['droppedStale']}종목 제외, 새 조회 없음)")
         print(f"[opt] {meta['note']}", flush=True)
         return meta
     if not as_of:
-        meta["note"] = "기준일(as_of) 없음 — 옵션 수집 생략"
+        carry_over()
+        meta["asOf"] = prev_meta_asof
+        meta["note"] = "기준일(as_of) 없음 — 새 옵션 수집 생략"
         return meta
 
     holdings = fetch_holdings_tickers()
@@ -1087,11 +1145,21 @@ def enrich_options(stocks: list[dict], as_of: str | None) -> dict:
                   f"ATM ${opt.get('atmStrike')} · {opt.get('method')}", flush=True)
         else:
             meta["failed"] += 1
+    # 키가 있더라도 조회 실패·대상 밖 종목은 직전 options 가 신선하면 유지
+    carry_over()
     meta["creditsUsed"] = quota.used
     meta["requests"] = quota.requests
     meta["ok"] = ok
-    meta["asOf"] = quota.date or as_of
-    print(f"[opt] 옵션 예상 변동폭 {ok}/{len(targets)}종목 · 크레딧 {quota.used} 사용(한도 {OPTION_BUDGET}) · "
+    if quota.date:
+        meta["asOf"] = quota.date
+    elif ok == 0 and meta["carriedOver"]:
+        meta["asOf"] = prev_meta_asof
+    else:
+        meta["asOf"] = as_of
+    if meta["carriedOver"]:
+        meta["note"] = f"직전 options {meta['carriedOver']}종목 유지(7일 미만) · 7일 경과 {meta['droppedStale']}종목 제외"
+    print(f"[opt] 옵션 예상 변동폭 새로 {ok}/{len(targets)}종목 · 직전 유지 {meta['carriedOver']}종목"
+          f"(7일 경과 제외 {meta['droppedStale']}) · 크레딧 {quota.used} 사용(한도 {OPTION_BUDGET}) · "
           f"기준일 {meta['asOf']}", flush=True)
     return meta
 
@@ -1211,9 +1279,16 @@ def main() -> int:
         print(f"[cross] 교차 컨텍스트 생략(오류): {str(e)[:160]}", flush=True)
 
     # 📈 MarketData.app 옵션 예상 변동폭(±%) — 실패해도 수집·점수는 그대로 진행
+    # 직전 quant_data.json 은 키 없음·조회 실패 시 옵션 보존(7일 미만) 폴백에 쓰고, 그 밖에는 쓰지 않는다.
+    prev_doc = None
+    try:
+        if OUT_PATH.exists():
+            prev_doc = json.loads(OUT_PATH.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[opt] 직전 데이터 읽기 실패(보존 폴백 없음): {str(e)[:120]}", flush=True)
     print("[opt] MarketData.app 옵션 예상 변동폭...", flush=True)
     try:
-        payload["meta"]["options"] = enrich_options(stocks, as_of)
+        payload["meta"]["options"] = enrich_options(stocks, as_of, prev_doc)
     except Exception as e:  # noqa: BLE001
         print(f"[opt] 옵션 예상 변동폭 생략(오류): {str(e)[:160]}", flush=True)
         payload["meta"]["options"] = {"source": "MarketData.app", "note": f"오류로 생략: {str(e)[:120]}"}
