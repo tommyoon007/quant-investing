@@ -6,9 +6,17 @@
 미국 대형·중대형주 유니버스(S&P 500 + Nasdaq-100 + 반도체/AI/비트코인 관련주)의
 실제 최신 데이터를 수집하고, 팩터별 백분위 점수를 계산해 data/quant_data.json 을 만든다.
 
+추가(선택) — MARKETDATA_API_KEY 가 있으면 MarketData.app 으로 최종 상위 추천 종목 +
+보유 종목의 ATM 예상 변동폭(±%)을 붙인다. 종목당 만기 목록 조회 1크레딧 + 선택 만기 체인 조회
+1크레딧 = 2크레딧, 하루 OPTION_TARGET_MAX(25)종목 · OPTION_BUDGET(50)크레딧 이내로 제한한다.
+만기는 0DTE 를 제외한 14~35질 사이의 가장 가까운 만기 1개를 골라 그 만기만 조회한다.
+키가 없거나 실패하면 그 종목의 options 는 null 로 두고 수집은 그대로 진행한다.
+실적 발표 임박(D-N)은 yfinance earnings_dates/calendar 의 다음 실적일로 계산한다.
+
 원칙
 - 실제로 수집된 값만 저장한다. 수집 실패 종목/항목은 건너뛰거나 null 로 둔다. (더미/추정치 금지)
 - 지표는 일봉/주봉 종가에서 직접 계산한다. (RSI, 스토캐스틱, MACD, ADX, 이평선 이격)
+- MARKETDATA_API_KEY 는 환경변수로만 읽고 출력·저장하지 않는다.
 
 사용:  python3 scripts/collect.py [--limit N] [--no-cache]
 """
@@ -19,9 +27,13 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import time
 import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -41,6 +53,19 @@ OUT_PATH = DATA_DIR / "quant_data.json"
 
 KST = timezone(timedelta(hours=9))
 UA = {"User-Agent": "Mozilla/5.0 (compatible; quant-investing-collector/1.0)"}
+
+# ---- MarketData.app 옵션 예상 변동폭 · 실적 임박 ----
+MD_API = "https://api.marketdata.app/v1"
+MD_KEY_ENV = "MARKETDATA_API_KEY"          # 환경변수로만 읽는다 (출력·파일 저장 금지)
+OPTION_TARGET_MAX = 25                      # 옵션 조회 종목 상한 — 종목당 2크레딧(만기 목록 1 + 체인 1) = 하루 최대 50크레딧
+OPTION_BUDGET = 50                          # 하루 최대 크레딧 — 무료 플랜(하루 100)의 절반 이내
+OPTION_MIN_DTE = 14                         # 만기 선택 범위 — 0DTE·단기 만기 제외(변동폭이 너무 작아 정보 가치가 낮음)
+OPTION_MAX_DTE = 35                         # 14~35질 사이의 가장 가까운 만기 1개만 체인 조회
+OPTION_STRIKE_LIMIT = 15                    # ATM 주변 행사가만 수신 → 계약 1,000개 미만로 1크레딧 보장(역사적 체인 1크레딧/1,000계약)
+OPTION_CACHE_HOURS = 20                     # 같은 기준일 재실행 시 크레딧 재소모 방지
+HOLDINGS_URL = "https://tommyoon007.github.io/portfolio-manager/sec_tickers.json"  # 공개 보유 티커 목록(수량·평단 없음)
+EARNINGS_SOON_DAYS = 14                     # 실적 임박 기준 (D-14 이내)
+APP_WEIGHTS = {"quality": 25, "momentum": 35, "earnings": 40}   # app.js WEIGHTS 와 같은 기본 종합점수 가중치
 
 # 반도체 · AI · 비트코인/크립토 관련주 (위키 목록에 없는 종목 보강)
 EXTRA_TICKERS = [
@@ -504,6 +529,17 @@ def build_stock(sym: str, meta: dict, tech: dict, fund: dict) -> dict | None:
     def pct(v):
         return round(v * 100, 2) if v is not None else None
 
+    # 실적 발표 임박(D-N) — 다음 실적일(미국장 발표일)까지 남은 일수 (한국 시각 오늘 기준)
+    next_earnings = fund.get("nextEarnings")
+    days_to_earnings = None
+    if next_earnings:
+        try:
+            delta = (datetime.strptime(next_earnings, "%Y-%m-%d").date() - datetime.now(KST).date()).days
+            if delta >= 0:
+                days_to_earnings = delta
+        except Exception:
+            days_to_earnings = None
+
     return {
         "ticker": sym,
         "name": info.get("longName") or info.get("shortName") or meta.get("name") or sym,
@@ -531,7 +567,9 @@ def build_stock(sym: str, meta: dict, tech: dict, fund: dict) -> dict | None:
             "epsEstimate": earnings.get("epsEstimate"),
             "epsActual": earnings.get("epsActual"),
             "reportDate": earnings.get("date"),
-            "nextEarnings": fund.get("nextEarnings"),
+            "nextEarnings": next_earnings,
+            "daysToEarnings": days_to_earnings,
+            "earningsSoon": bool(days_to_earnings is not None and days_to_earnings <= EARNINGS_SOON_DAYS),
             "revenueGrowth": pct(rev_g),
             "netIncomeGrowth": pct(ni_g),
             "epsQuarterlyGrowth": pct(eps_q_g),
@@ -609,6 +647,448 @@ def add_factor_scores(stocks: list[dict]) -> None:
         s["scores"]["available"] = len(avail)
         s["scores"]["base"] = round(sum(v for _, v in avail) / len(avail), 1) if avail else None
         s["pcts"] = p
+
+
+# ----------------------------------------------------------------------------- 옵션 예상 변동폭 (MarketData.app)
+def _num_or_none(v):
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def _pe_points(pe):
+    f = _num_or_none(pe)
+    if f is None or f <= 0:
+        return 0.0
+    if f <= 12:
+        return 25.0
+    if f >= 40:
+        return 0.0
+    return 25 * (40 - f) / 28
+
+
+def fetch_holdings_tickers() -> list[str]:
+    """포트폴리오 관리 앱이 공개하는 보유 티커 목록(수량·평단 없음). 실패 시 빈 목록."""
+    try:
+        r = requests.get(HOLDINGS_URL, headers=UA, timeout=15)
+        r.raise_for_status()
+        data = r.json()
+        if isinstance(data, list):
+            return [str(x).strip().upper() for x in data if isinstance(x, str) and x.strip()]
+    except Exception as e:  # noqa: BLE001
+        print(f"[opt] 보유 티커 목록 조회 실패: {str(e)[:120]}", flush=True)
+    return []
+
+
+def app_total_score(s: dict) -> float | None:
+    """app.js totalScore 와 같은 가중 종합점수(한박자 선행 기본 세팅 25·35·40)."""
+    sc = s.get("scores") or {}
+    got = [(w, sc.get(k)) for k, w in APP_WEIGHTS.items() if sc.get(k) is not None]
+    if not got:
+        return None
+    return sum(w * v for w, v in got) / sum(w for w, _ in got)
+
+
+def is_lead_setup(s: dict) -> bool:
+    """app.js isLeadSetup 과 같은 '한박자 선행' 필터."""
+    t = s.get("technical") or {}
+    e = s.get("earnings") or {}
+    eps, rsi, d300 = e.get("epsSurprise"), t.get("rsi14"), t.get("ma300Dev")
+    if eps is None or eps <= 0:
+        return False
+    if rsi is None or rsi < 40 or rsi > 65:
+        return False
+    if d300 is None or d300 > 20 or d300 < -12:
+        return False
+    if not (t.get("above300") is True or t.get("goldenAlign") is True):
+        return False
+    if t.get("ret12m") is not None and t["ret12m"] >= 100:
+        return False
+    return True
+
+
+def recommendation_picks(lead_rows: list[tuple[float, dict]], limit: int = 6) -> list[str]:
+    """app.js buildRecs 의 선별 규칙(균형 점수·별점·섹터 최대 2)을 이식 — ⭐ 종목 추천에 보이는 6종목."""
+    picked = []
+    for score, s in lead_rows:
+        t = s.get("technical") or {}
+        q = s.get("quality") or {}
+        e = s.get("earnings") or {}
+        eps, rsi, d300 = e.get("epsSurprise"), t.get("rsi14"), t.get("ma300Dev")
+        pe, pef = q.get("peTrailing"), q.get("peForward")
+        quant_pt = _clamp(score / 100, 0, 1) * 25
+        earn_pt = _clamp(eps / 30, 0, 1) * 25 if isinstance(eps, (int, float)) else 0
+        value_pt = max(_pe_points(pe), _pe_points(pef) * 0.9)
+        rsi_pt = _clamp(25 - abs(rsi - 47) * 2.2, 0, 25) if isinstance(rsi, (int, float)) else 12
+        dev_pt = _clamp(25 - abs(d300 - 5) * 1.3, 0, 25) if isinstance(d300, (int, float)) else 12
+        entry_pt = 0.55 * rsi_pt + 0.45 * dev_pt
+        pick = round((quant_pt * 0.35 + earn_pt * 0.25 + value_pt * 0.25 + entry_pt * 0.15) * 4 * 10) / 10
+        stars = 0.0
+        stars += 1 if score >= 70 else (0.5 if score >= 60 else 0)
+        stars += 1 if isinstance(eps, (int, float)) and eps >= 15 else (0.5 if isinstance(eps, (int, float)) and eps >= 8 else 0)
+        stars += 1 if isinstance(rsi, (int, float)) and 40 <= rsi <= 55 else (0.5 if isinstance(rsi, (int, float)) and rsi <= 60 else 0)
+        stars += 1 if isinstance(pe, (int, float)) and 0 < pe <= 20 else (0.5 if isinstance(pe, (int, float)) and pe <= 30 else 0)
+        stars += 1 if isinstance(d300, (int, float)) and 0 <= d300 <= 12 else (0.5 if isinstance(d300, (int, float)) and (-5 <= d300 < 0 or 12 < d300 <= 17) else 0)
+        if isinstance(pe, (int, float)) and pe > 60:
+            continue
+        if isinstance(rsi, (int, float)) and rsi > 60:
+            continue
+        if isinstance(score, (int, float)) and score < 50:
+            continue
+        picked.append((stars, pick, s["ticker"], s.get("sectorKo") or "기타"))
+    picked.sort(key=lambda x: (-x[0], -x[1]))   # 파이썬 정렬은 안정 정렬 — 동점은 종합점수 순 유지
+    out, per_sector = [], {}
+    for _stars, _pick, tk, sec in picked:
+        if per_sector.get(sec, 0) >= 2:
+            continue
+        per_sector[sec] = per_sector.get(sec, 0) + 1
+        out.append(tk)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def select_option_targets(stocks: list[dict], holdings: list[str], budget: int = OPTION_TARGET_MAX) -> tuple[list[str], dict]:
+    """옵션 체인을 조회할 종목 ≤ budget — 보유 → 한박자 선행 TOP 10 → ⭐ 종목 추천 → 종합점수 상위 순."""
+    by_tk = {s["ticker"]: s for s in stocks}
+    lead_rows = []
+    for s in stocks:
+        if is_lead_setup(s):
+            sc = app_total_score(s)
+            if sc is not None:
+                lead_rows.append((sc, s))
+    lead_rows.sort(key=lambda x: -x[0])
+    all_ranked = sorted(
+        [(app_total_score(s), s["ticker"]) for s in stocks if app_total_score(s) is not None],
+        key=lambda x: -x[0],
+    )
+    picked: list[str] = []
+    why: dict[str, str] = {}
+
+    def add(tk: str, reason: str) -> None:
+        if tk in by_tk and tk not in why and len(picked) < budget:
+            picked.append(tk)
+            why[tk] = reason
+
+    for tk in holdings:
+        add(str(tk).upper(), "보유")
+    for _, s in lead_rows[:10]:
+        add(s["ticker"], "한박자 선행 TOP 10")
+    for tk in recommendation_picks(lead_rows, 6):
+        add(tk, "종목 추천")
+    for _, tk in all_ranked:
+        if len(picked) >= budget:
+            break
+        add(tk, "종합 점수 상위")
+    return picked, why
+
+
+class OptionQuota:
+    """MarketData.app 크레딧 사용량 추적 — 하루 OPTION_BUDGET 을 넘기지 않는다."""
+
+    def __init__(self, budget: int):
+        self.budget = budget
+        self.used = 0
+        self.requests = 0
+        self.remaining = None
+        self.expired = False
+        self.date = None   # API 가 허용하는 최신 확정 세션 (체험/무료 플랜은 최대 1거래일 지연)
+
+    def can(self, need: int = 1) -> bool:
+        return ((not self.expired) and self.used + need <= self.budget
+                and (self.remaining is None or self.remaining > need + 1))
+
+
+def _md_request(url: str, timeout: int = 30):
+    """MarketData.app GET — 키는 환경변수에서만 읽어 Authorization 헤더로만 보낸다."""
+    key = os.environ.get(MD_KEY_ENV)
+    if not key:
+        return None, None, {}
+    last = (0, {"s": "error", "errmsg": "request failed"}, {})
+    for attempt in range(3):
+        req = urllib.request.Request(url, headers={
+            "Authorization": "Bearer " + key,
+            "Accept": "application/json",
+            "User-Agent": "quant-investing-collector/1.0",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                headers = {k.lower(): v for k, v in r.headers.items()}
+                try:
+                    data = json.loads(r.read().decode("utf-8"))
+                except Exception:
+                    data = {"s": "error"}
+                return r.status, data, headers
+        except urllib.error.HTTPError as e:
+            headers = {k.lower(): v for k, v in e.headers.items()}
+            body = e.read().decode("utf-8", "replace")
+            try:
+                data = json.loads(body)
+            except Exception:
+                data = {"s": "error", "errmsg": body[:200]}
+            if e.code == 429:
+                wait = _num_or_none(headers.get("retry-after")) or (2.0 * (attempt + 1))
+                time.sleep(min(max(wait, 1.0), 20.0))
+                last = (429, data, headers)
+                continue
+            return e.code, data, headers
+        except Exception as e:  # noqa: BLE001
+            last = (0, {"s": "error", "errmsg": str(e)[:160]}, {})
+            time.sleep(1.0 + attempt)
+    return last
+
+
+def parse_option_chain(data: dict) -> dict | None:
+    """MarketData.app 옵션 체인(컬럼 배열) → ATM 예상 변동폭(±%)."""
+    if not isinstance(data, dict) or not isinstance(data.get("optionSymbol"), list) or not data["optionSymbol"]:
+        return None
+    n = len(data["optionSymbol"])
+
+    def col(k):
+        v = data.get(k)
+        return v if isinstance(v, list) and len(v) == n else [None] * n
+
+    strike, side, mid, bid, ask, last, iv, dte = (col("strike"), col("side"), col("mid"), col("bid"),
+                                                  col("ask"), col("last"), col("iv"), col("dte"))
+    exps = col("expiration")
+    up = data.get("underlyingPrice")
+    spot = _num_or_none(up[0]) if isinstance(up, list) and up else None
+    if not spot or spot <= 0:
+        return None
+
+    calls: dict[float, dict] = {}
+    puts: dict[float, dict] = {}
+    for i in range(n):
+        k = _num_or_none(strike[i])
+        s = str(side[i] or "").lower()
+        if not k or k <= 0 or s not in ("call", "put"):
+            continue
+        m = _num_or_none(mid[i])
+        b, a, l = _num_or_none(bid[i]), _num_or_none(ask[i]), _num_or_none(last[i])
+        if (m is None or m <= 0) and b and a and b > 0 and a > 0:
+            m = (b + a) / 2
+        if (m is None or m <= 0) and l and l > 0:
+            m = l
+        (calls if s == "call" else puts)[k] = {"mid": m, "iv": _num_or_none(iv[i])}
+
+    both = [k for k in calls if k in puts and calls[k]["mid"] and puts[k]["mid"]
+            and calls[k]["mid"] > 0 and puts[k]["mid"] > 0]
+    if not both:
+        return None
+    atm_k = min(both, key=lambda k: (abs(k - spot), k))
+    straddle = calls[atm_k]["mid"] + puts[atm_k]["mid"]
+    dte_v = _num_or_none(dte[0]) if dte and dte[0] is not None else None
+    exp_ts = _num_or_none(exps[0]) if exps and exps[0] is not None else None
+    expiry = None
+    if exp_ts:
+        expiry = datetime.fromtimestamp(exp_ts, timezone.utc).strftime("%Y-%m-%d")
+    ivs = [x for x in (calls[atm_k]["iv"], puts[atm_k]["iv"]) if x is not None and 0.05 < x < 3]
+    atm_iv = sum(ivs) / len(ivs) if ivs else None
+
+    em_pct, method = None, None
+    if spot * 0.0015 < straddle < spot * 0.30:
+        # ATM 스트래들 ≈ 0.8 × 1σ 기대변동 → 1σ ≈ 스트래들 × 1.25 (파생 레이더와 같은 식)
+        em_pct = straddle * 1.25 / spot * 100
+        method = "ATM 스트래들 ×1.25 (1σ)"
+    if em_pct is None and atm_iv and dte_v and dte_v > 0:
+        em_pct = atm_iv * math.sqrt(dte_v / 365.0) * 100
+        method = "ATM IV × √(DTE/365)"
+    if em_pct is None:
+        return None
+    return {
+        "expectedMovePct": round(em_pct, 2),
+        "expiry": expiry,
+        "dte": round(dte_v, 1) if dte_v is not None else None,
+        "spot": round(spot, 2),
+        "atmStrike": atm_k,
+        "atmStraddle": round(straddle, 2),
+        "atmIvPct": round(atm_iv * 100, 1) if atm_iv else None,
+        "method": method,
+        "source": "MarketData.app",
+    }
+
+
+def _md_get(sym: str, path: str, params: dict, quota: OptionQuota):
+    """MarketData.app GET 1건 — 상태·본문·헤더 반환, 크레딧 소모량·남은 크레딧 기록, 402 최신 세션 보정."""
+    for attempt in range(2):
+        date = quota.date or params.get("date")
+        q = dict(params)
+        if date:
+            q["date"] = date
+        url = f"{MD_API}/{path}?{urllib.parse.urlencode(q)}"
+        status, data, headers = _md_request(url)
+        quota.requests += 1
+        con = headers.get("x-api-ratelimit-consumed")
+        try:
+            spent = int(con) if con is not None else 0
+        except ValueError:
+            spent = 0
+        # 헤더의 consumed 는 서버 집계가 한 박자 늦을 때가 있어(0으로 보일 때 있음) 성공 응답은 최소 1크레딧으로 센다
+        if status in (200, 203):
+            quota.used += max(spent, 1)
+        elif spent > 0:
+            quota.used += spent
+        rem = headers.get("x-api-ratelimit-remaining")
+        if rem is not None:
+            try:
+                quota.remaining = int(rem)
+            except ValueError:
+                pass
+        if status == 402 and attempt == 0:
+            msg = str((data or {}).get("errmsg") or "")
+            m = re.search(r"latest available is (\d{4}-\d{2}-\d{2})", msg)
+            if m and m.group(1) != date:
+                quota.date = m.group(1)
+                print(f"[opt] MarketData.app 최신 확정 세션 → {quota.date}", flush=True)
+                continue
+            quota.expired = True
+            print(f"[opt] MarketData.app 402: {msg[:120]}", flush=True)
+            return 402, data, headers
+        if status == 429:
+            return 429, data, headers
+        return status, data, headers
+    return 0, None, {}
+
+
+def pick_option_expiry(expirations: list, chain_date: str):
+    """0DTE 제외 · 14~35질 사이의 가장 가까운 만기 1개. 범위 안에 없으면 14질 이후 가장 가까운 만기, 없으면 남은 최단 만기."""
+    try:
+        base = datetime.strptime(chain_date, "%Y-%m-%d").date()
+    except Exception:
+        return None, None
+    cands = []
+    for e in expirations or []:
+        try:
+            ed = datetime.strptime(str(e)[:10], "%Y-%m-%d").date()
+        except Exception:
+            continue
+        dte = (ed - base).days
+        if dte > 0:     # 0DTE 제외
+            cands.append((dte, ed.strftime("%Y-%m-%d")))
+    if not cands:
+        return None, None
+    in_range = [c for c in cands if OPTION_MIN_DTE <= c[0] <= OPTION_MAX_DTE]
+    if in_range:
+        return min(in_range)[1], min(in_range)[0]
+    after = [c for c in cands if c[0] >= OPTION_MIN_DTE]
+    if after:
+        return min(after)[1], min(after)[0]
+    return max(cands)[1], max(cands)[0]
+
+
+def fetch_option_expected_move(sym: str, as_of: str, quota: OptionQuota) -> dict | None:
+    """종목 1개 ATM 예상 변동폭 — 만기 목록 1크레딧 → 14~35질 최근 만기 1개 체인 1크레딧 = 총 2크레딧."""
+    cache_file = CACHE_DIR / f"opt_{sym.replace('/', '_')}_{as_of}.json"
+    if cache_file.exists():
+        age_h = (time.time() - cache_file.stat().st_mtime) / 3600
+        if age_h < OPTION_CACHE_HOURS:
+            try:
+                doc = json.loads(cache_file.read_text())
+                if isinstance(doc, dict) and doc.get("options"):
+                    return doc["options"]
+            except Exception:
+                pass
+    if not quota.can(need=2):
+        return None
+    qsym = urllib.parse.quote(sym)
+
+    # 1) 만기 목록 (1크레딧)
+    status, data, _headers = _md_get(sym, f"options/expirations/{qsym}/", {"date": quota.date or as_of}, quota)
+    if status not in (200, 203) or not isinstance(data, dict):
+        if status not in (404, 402, 429):
+            msg = str((data or {}).get("errmsg") or (data or {}).get("s") or "")[:120]
+            print(f"[opt] {sym} 만기 목록 응답 {status}: {msg}", flush=True)
+        return None
+    expirations = data.get("expirations") or []
+    chain_date = quota.date or as_of
+    expiry, dte = pick_option_expiry(expirations, chain_date)
+    if not expiry:
+        return None
+
+    # 2) 선택한 만기 1개만 체인 조회 (1크레딧 — 과거 확정 세션 기준 1,000계약당 1크레딧)
+    status, data, _headers = _md_get(sym, f"options/chain/{qsym}/",
+                                     {"date": chain_date, "expiration": expiry,
+                                      "strikeLimit": OPTION_STRIKE_LIMIT}, quota)
+    if status not in (200, 203) or not isinstance(data, dict) or data.get("s") not in ("ok", None):
+        if status not in (404, 402, 429):
+            msg = str((data or {}).get("errmsg") or (data or {}).get("s") or "")[:120]
+            print(f"[opt] {sym} 체인 응답 {status}: {msg}", flush=True)
+        return None
+    parsed = parse_option_chain(data)
+    if parsed:
+        # 402 로 "최신 확정 세션"이 보정됐을 수 있어 실제 체인 기준일로 asOf·DTE 를 다시 맞춘다
+        chain_date = quota.date or chain_date
+        parsed["asOf"] = chain_date
+        try:
+            dte = (datetime.strptime(expiry, "%Y-%m-%d").date()
+                   - datetime.strptime(chain_date, "%Y-%m-%d").date()).days
+            parsed["dte"] = float(dte)
+            if parsed.get("expiry") is None:
+                parsed["expiry"] = expiry
+        except Exception:
+            pass
+        try:
+            cache_file.write_text(json.dumps({"options": parsed}, ensure_ascii=False))
+        except Exception:
+            pass
+    return parsed
+
+
+def enrich_options(stocks: list[dict], as_of: str | None) -> dict:
+    """최종 상위 추천 + 보유 종목에 옵션 예상 변동폭(±%)을 붙인다. 키 없음·실패 시에도 수집은 계속."""
+    meta = {
+        "source": "MarketData.app", "asOf": None, "budget": OPTION_BUDGET, "creditsUsed": 0,
+        "requests": 0, "targets": [], "ok": 0, "failed": 0,
+        "targetMax": OPTION_TARGET_MAX, "minDte": OPTION_MIN_DTE, "maxDte": OPTION_MAX_DTE,
+        "earningsSoonDays": EARNINGS_SOON_DAYS,
+        "note": None,
+    }
+    if not os.environ.get(MD_KEY_ENV):
+        meta["note"] = f"{MD_KEY_ENV} 환경변수가 없어 옵션 예상 변동폭은 생략(null)"
+        print(f"[opt] {meta['note']}", flush=True)
+        return meta
+    if not as_of:
+        meta["note"] = "기준일(as_of) 없음 — 옵션 수집 생략"
+        return meta
+
+    holdings = fetch_holdings_tickers()
+    targets, why = select_option_targets(stocks, holdings)
+    meta["targets"] = [{"ticker": tk, "reason": why.get(tk)} for tk in targets]
+    meta["holdingsInUniverse"] = [tk for tk in holdings if any(s["ticker"] == tk for s in stocks)]
+    by_tk = {s["ticker"]: s for s in stocks}
+    quota = OptionQuota(OPTION_BUDGET)
+    ok = 0
+    for i, tk in enumerate(targets):
+        if not quota.can(need=2):
+            print(f"[opt] 크레딧 한도({OPTION_BUDGET}, 종목당 2크레딧) 도달 — 남은 {len(targets) - i}종목 생략", flush=True)
+            break
+        try:
+            opt = fetch_option_expected_move(tk, as_of, quota)
+        except Exception as e:  # noqa: BLE001
+            opt = None
+            print(f"[opt] {tk} 실패: {str(e)[:120]}", flush=True)
+        if opt:
+            by_tk[tk]["options"] = opt
+            ok += 1
+            print(f"[opt] {tk} ±{opt['expectedMovePct']:.2f}% · {opt.get('expiry')} 만기({opt.get('dte')}일) · "
+                  f"ATM ${opt.get('atmStrike')} · {opt.get('method')}", flush=True)
+        else:
+            meta["failed"] += 1
+    meta["creditsUsed"] = quota.used
+    meta["requests"] = quota.requests
+    meta["ok"] = ok
+    meta["asOf"] = quota.date or as_of
+    print(f"[opt] 옵션 예상 변동폭 {ok}/{len(targets)}종목 · 크레딧 {quota.used} 사용(한도 {OPTION_BUDGET}) · "
+          f"기준일 {meta['asOf']}", flush=True)
+    return meta
 
 
 def main() -> int:
@@ -702,8 +1182,10 @@ def main() -> int:
             "leaders": leaders,
             "sources": ["Yahoo Finance (yfinance)", "Wikipedia S&P 500 / Nasdaq-100 목록",
                         "market-crash-alert · prophet(GICS 25+3=28개 산업군·스마트머니) · derivatives-radar 공개 JSON (교차 컨텍스트)",
-                        "SEC EDGAR Form 4 내부자 · ETF 자금흐름 근사 · yfinance 실적 서프라이즈/애널리스트 목표가 변경 (prophet 경유)"],
-            "notes": "모든 수치는 무료 소스에서 수집한 실제 데이터이며, 수집 불가 항목은 null 입니다. crossContext 는 다른 앱 공개 JSON을 함께 읽은 참고용 교차 값이고 기존 4팩터 점수 공식과는 별개입니다.",
+                        "SEC EDGAR Form 4 내부자 · ETF 자금흐름 근사 · yfinance 실적 서프라이즈/애널리스트 목표가 변경 (prophet 경유)",
+                        "MarketData.app 옵션 체인(최근 주간 만기 ATM 예상 변동폭 ±%) · portfolio-manager sec_tickers.json 보유 티커",
+                        "yfinance 다음 실적일(실적 임박 D-N, 14일 이내)"],
+            "notes": "모든 수치는 무료 소스에서 수집한 실제 데이터이며, 수집 불가 항목은 null 입니다. crossContext 는 다른 앱 공개 JSON을 함께 읽은 참고용 교차 값이고 기존 4팩터 점수 공식과는 별개입니다. options 는 MarketData.app 옵션 체인 기준 ATM 1σ 예상 변동폭이며 하루 30크레딧 이내로 상위 추천·보유 종목만 조회합니다.",
         },
         "stocks": stocks,
     }
@@ -722,6 +1204,15 @@ def main() -> int:
               + (f" · 경고 {cm['errors']}" if cm.get("errors") else ""), flush=True)
     except Exception as e:  # noqa: BLE001
         print(f"[cross] 교차 컨텍스트 생략(오류): {str(e)[:160]}", flush=True)
+
+    # 📈 MarketData.app 옵션 예상 변동폭(±%) — 실패해도 수집·점수는 그대로 진행
+    print("[opt] MarketData.app 옵션 예상 변동폭...", flush=True)
+    try:
+        payload["meta"]["options"] = enrich_options(stocks, as_of)
+    except Exception as e:  # noqa: BLE001
+        print(f"[opt] 옵션 예상 변동폭 생략(오류): {str(e)[:160]}", flush=True)
+        payload["meta"]["options"] = {"source": "MarketData.app", "note": f"오류로 생략: {str(e)[:120]}"}
+
     OUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     size_mb = OUT_PATH.stat().st_size / 1024 / 1024
     print(f"[done] {len(stocks)} 종목 → {OUT_PATH} ({size_mb:.2f} MB) · as_of {as_of} "

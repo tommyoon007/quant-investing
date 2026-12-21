@@ -303,6 +303,8 @@
       epsAct: e.epsActual,
       reportDate: e.reportDate,
       nextEarnings: e.nextEarnings,
+      daysToEarnings: e.daysToEarnings,
+      options: s.options || null,
       rsi: t.rsi14,
       d150: t.ma150Dev,
       w150: t.w150Dev,
@@ -365,6 +367,8 @@
       roe: q.roe,
       upside: e.targetUpside,
       nextEarnings: e.nextEarnings,
+      daysToEarnings: e.daysToEarnings,
+      options: s.options || null,
       align: !!t.goldenAlign,
       above300: !!t.above300,
       spark: downsample(t.spark, 28),
@@ -601,6 +605,8 @@
       above300: t.above300 === true,
       align: !!t.goldenAlign,
       nextEarnings: e.nextEarnings,
+      daysToEarnings: e.daysToEarnings,
+      options: s.options || null,
       spark: downsample(t.spark, 40),
       exits: exitSignals(s),
       signal: sig,
@@ -738,6 +744,59 @@
 
   function badge(label, value, kind) {
     return `<span class="badge ${kind || ''}"><i>${esc(label)}</i>${esc(value)}</span>`;
+  }
+
+  /* ───────────── 옵션 예상 변동폭 · 실적 임박 ───────────── */
+  const EARNINGS_SOON_DAYS = 14;
+  const KST_DATE_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+  function kstTodayMs() {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(KST_DATE_FMT.format(new Date()));
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.now();
+  }
+  /* 다음 실적까지 남은 일수 — 지금(한국 시각 오늘) 기준으로 다시 계산 */
+  function earnDaysOf(s) {
+    const ne = s && s.nextEarnings;
+    if (typeof ne === 'string') {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ne);
+      if (m) return Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - kstTodayMs()) / 86400000);
+    }
+    return isNum(s && s.daysToEarnings) ? s.daysToEarnings : null;
+  }
+  function optOf(s) {
+    const o = s && s.options;
+    return o && isNum(o.expectedMovePct) ? o : null;
+  }
+  function optBadge(s) {
+    const o = optOf(s);
+    if (!o) return '';
+    const bits = [];
+    bits.push(`MarketData.app 옵션 체인 ${o.asOf || '—'} 기준 ${o.expiry || '—'} 만기(${isNum(o.dte) ? o.dte.toFixed(0) + '일' : '—'})`);
+    if (isNum(o.atmStrike)) bits.push(`ATM 행사가 $${num(o.atmStrike, 2)}`);
+    if (isNum(o.atmStraddle)) bits.push(`ATM 스트래들 $${num(o.atmStraddle, 2)}`);
+    if (isNum(o.atmIvPct)) bits.push(`ATM IV ${num(o.atmIvPct, 1)}%`);
+    const tip = `옵션 예상 변동폭 ±${num(o.expectedMovePct, 1)}% — ${bits.join(' · ')} · 만기까지 1σ 예상 범위(약 68% 확률)`;
+    return `<span class="badge opt" title="${esc(tip)}"><i>예상변동</i>±${esc(num(o.expectedMovePct, 1))}%</span>`;
+  }
+  function earnSoonBadge(s) {
+    const d = earnDaysOf(s);
+    if (!isNum(d) || d < 0 || d > EARNINGS_SOON_DAYS) return '';
+    const kind = d <= 7 ? 'hot' : 'warm';
+    const label = d === 0 ? 'D-DAY' : `D-${d}`;
+    const tip = `실적 발표 임박 — ${s.nextEarnings || ''} (${d === 0 ? '오늘' : d + '일 뒤'}) · ${EARNINGS_SOON_DAYS}일 이내`;
+    return `<span class="badge ${kind}" title="${esc(tip)}"><i>실적</i>${esc(label)}</span>`;
+  }
+  function earnDateText(s) {
+    if (!s || !s.nextEarnings) return '—';
+    const d = earnDaysOf(s);
+    if (!isNum(d) || d < 0) return String(s.nextEarnings);
+    return `${s.nextEarnings} · ${d === 0 ? 'D-DAY' : `D-${d}`}`;
+  }
+  function optKvRow(s) {
+    const o = optOf(s);
+    if (!o) return '';
+    const extra = [o.expiry ? `${String(o.expiry).slice(5).replace('-', '/')} 만기` : '',
+      isNum(o.dte) ? `${o.dte.toFixed(0)}일` : ''].filter(Boolean).join(' · ');
+    return kvRow('옵션 예상 변동폭', `±${num(o.expectedMovePct, 1)}%${extra ? ` · ${esc(extra)}` : ''}`);
   }
 
   /* ───────────── 🔗 교차 배지 (예언자 섹터 기상 · 파생 레이더 옵션 벽/GEX) ───────────── */
@@ -962,6 +1021,8 @@
     h.push(badge('1년', pct(s.ret12m), isNum(s.ret12m) ? (s.ret12m >= 0 ? 'pos' : 'neg') : ''));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', isNum(s.pe) && s.pe >= 60 ? 'neg' : ''));
     h.push(priceBadges(s));
+    h.push(optBadge(s));
+    h.push(earnSoonBadge(s));
     h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
@@ -983,7 +1044,8 @@
     h.push(kvRow('전고점까지 여력', esc(highText(s))));
     h.push(kvRow('목표가 여력', pct(s.upside)));
     h.push(kvRow('ROE', pct(s.roe)));
-    h.push(kvRow('다음 실적', esc(s.nextEarnings || '—')));
+    h.push(kvRow('다음 실적', esc(earnDateText(s))));
+    h.push(optKvRow(s));
     h.push(kvRow('정배열', s.align ? '150>300' : (s.above300 ? '300선 위' : '—')));
     h.push(crossKvRows(s));
     h.push(`</div>`);
@@ -1037,6 +1099,8 @@
     h.push(badge('300선', pct(s.d300), zoneKind(s.d300)));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', isNum(s.pe) && s.pe <= 20 ? 'pos' : (isNum(s.pe) && s.pe >= 40 ? 'neg' : '')));
     h.push(priceBadges(s));
+    h.push(optBadge(s));
+    h.push(earnSoonBadge(s));
     h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
@@ -1060,7 +1124,8 @@
     h.push(kvRow('목표가 여력', pct(s.upside)));
     h.push(kvRow('ROE', pct(s.roe)));
     h.push(kvRow('1년 수익률', pct(s.ret12m)));
-    h.push(kvRow('다음 실적', esc(s.nextEarnings || '—')));
+    h.push(kvRow('다음 실적', esc(earnDateText(s))));
+    h.push(optKvRow(s));
     h.push(crossKvRows(s));
     h.push(`</div>`);
     h.push(stopLine(s));
@@ -1098,6 +1163,8 @@
     h.push(badge('300선', pct(s.d300), zoneKind(s.d300)));
     h.push(badge('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—', ''));
     h.push(priceBadges(s));
+    h.push(optBadge(s));
+    h.push(earnSoonBadge(s));
     h.push(crossBadges(s));
     h.push(`</div>`);
     h.push(exitBadges(s));
@@ -1112,6 +1179,8 @@
     h.push(kvRow('전고점까지 여력', esc(highText(s))));
     h.push(kvRow('1년 수익률', pct(s.ret12m)));
     h.push(kvRow('종합 점수', num(s.score)));
+    h.push(kvRow('다음 실적', esc(earnDateText(s))));
+    h.push(optKvRow(s));
     h.push(crossKvRows(s));
     h.push(`</div>`);
     h.push(stopLine(s));
@@ -1135,7 +1204,11 @@
   }
 
   function rowHTML(s) {
-    const meta = `EPS <b>${pct(s.eps)}</b> · RSI <b>${num(s.rsi, 1)}</b> · 300선 <b>${pct(s.d300)}</b> · 1년 <b>${pct(s.ret12m)}</b> · PER <b>${isNum(s.pe) ? num(s.pe, 1) : '—'}</b>`;
+    const o = optOf(s);
+    const ed = earnDaysOf(s);
+    const soon = isNum(ed) && ed >= 0 && ed <= EARNINGS_SOON_DAYS ? ` · 실적 <b>${ed === 0 ? 'D-DAY' : `D-${ed}`}</b>` : '';
+    const meta = `EPS <b>${pct(s.eps)}</b> · RSI <b>${num(s.rsi, 1)}</b> · 300선 <b>${pct(s.d300)}</b> · 1년 <b>${pct(s.ret12m)}</b> · PER <b>${isNum(s.pe) ? num(s.pe, 1) : '—'}</b>`
+      + (o ? ` · 예상변동 <b>±${num(o.expectedMovePct, 1)}%</b>` : '') + soon;
     const exTags = (s.exits || []).map((x) => `<span class="tag ${x.tone === 'cut' ? 'brk' : 'hot'}" title="${esc(x.tip || '')}">${esc(x.text)}</span>`).join('');
     return `<div class="all-row" data-ticker="${esc(s.ticker)}" data-search="${esc(`${s.ticker} ${s.name} ${s.sector}`.toLowerCase())}" tabindex="0" role="button">` +
       `<div class="all-rank">${esc(s.rank)}</div>` +
@@ -1166,6 +1239,8 @@
     h.push(kvRow('EPS 서프라이즈', pct(s.eps)));
     h.push(kvRow('1년 수익률', pct(s.ret12m)));
     h.push(kvRow('PER', isNum(s.pe) ? `${num(s.pe, 1)}배` : '—'));
+    h.push(kvRow('다음 실적', esc(earnDateText(s))));
+    h.push(optKvRow(s));
     h.push(kvRow('이동평균 배열', esc(align)));
     h.push(kvRow('종합 점수', num(s.score)));
     h.push(crossKvRows(s));
@@ -1530,7 +1605,7 @@
   function downloadCSV() {
     const rows = state.top.concat(state.rest);
     if (!rows.length) { toast('내려받을 종목이 없습니다'); return; }
-    const head = ['순위', '티커', '회사명', '섹터', '종합점수', 'EPS서프라이즈%', 'RSI', '150일선%', '300일선%', '150주선%', '300주선%', '52주고점대비%', '전고점여력%', '1년수익률%', 'PER', '현재가', '오늘%', '투자시점', '매수타점'];
+    const head = ['순위', '티커', '회사명', '섹터', '종합점수', 'EPS서프라이즈%', 'RSI', '150일선%', '300일선%', '150주선%', '300주선%', '52주고점대비%', '전고점여력%', '1년수익률%', 'PER', '현재가', '오늘%', '투자시점', '매수타점', '예상변동폭%', '실적D-N']; 
     const lines = [head.join(',')];
     const cell = (v) => (isNum(v) ? Math.round(v * 1000) / 1000 : '');
     rows.forEach((s) => {
@@ -1539,6 +1614,8 @@
         s.rank, s.ticker, s.name, s.sector, cell(s.score), cell(s.eps), cell(s.rsi), cell(s.d150), cell(s.d300),
         cell(s.w150), cell(s.w300), cell(s.fromHigh), cell(s.toHigh), cell(s.ret12m), cell(s.pe), cell(s.price),
         cell(s.change), sig, s.inZone ? 'O' : '',
+        cell(optOf(s) ? optOf(s).expectedMovePct : null),
+        isNum(earnDaysOf(s)) && earnDaysOf(s) >= 0 ? earnDaysOf(s) : '',
       ].map((v) => {
         const t = String(v == null ? '' : v);
         return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;

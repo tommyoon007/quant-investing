@@ -45,6 +45,17 @@
 | 전고점 | 52주 전고점까지 남은 여력 `high52 / price − 1` (고점 대비 −10%면 +11.1%). 신고가면 `신고가` |
 | 150선 · 300선 · 주150 · 주300 | 일봉 150일선·300일선, 주봉 150주선·300주선 대비 이격률. **0~+10%는 초록(지지 구간)** |
 | RSI · EPS · PER | RSI(14) · 최근 분기 EPS 서프라이즈 · PER(TTM) |
+| 예상변동 `±X.X%` | **옵션 예상 변동폭** — MarketData.app 옵션 체인 ATM 스트래들 × 1.25(1σ) 기준, 만기일까지 주가가 ±X.X% 안에 머물 확률이 약 68%. 상세를 펼치면 만기·DTE·ATM 행사가·IV |
+| 실적 `D-N` | **실적 발표 임박** — 다음 실적일까지 14일 이내일 때만 표시(7일 이내 빨강·그 외 노랑). 상세의 `다음 실적` 줄에는 항상 날짜와 D-N 이 표시됩니다 |
+
+### 옵션 예상 변동폭 · 실적 임박 (MarketData.app)
+
+상위 추천·보유 종목(하루 **25종목 · 50크레딧** 이내)에 대해서만 `scripts/collect.py` 가 MarketData.app 옵션 체인을 조회합니다.
+
+- 대상 선정: 포트폴리오 공개 티커 목록(`portfolio-manager/sec_tickers.json`)의 보유 종목 → `🎯 한박자 선행` 상위 10 → `⭐ 종목 추천` 6 → 종합 점수 상위 순으로 최대 25종목.
+- 종목당 **2크레딧**: 만기 목록 조회 1크레딧 → 0DTE 를 제외한 14~35일 사이의 가장 가까운 만기 1개 선택 → 그 만기만 체인 조회 1크레딧(과거 확정 세션 기준 1,000계약당 1크레딧, `strikeLimit` 으로 ATM 주변만 수신).
+- `MARKETDATA_API_KEY` 는 환경변수로만 읽고 출력·저장하지 않습니다. 키가 없거나 조회에 실패하면 해당 종목의 `options` 는 `null` 로 두고 수집은 그대로 진행합니다. (Free Forever 하루 100크레딧 안에서 돌아가도록 50크레딧으로 제한)
+- 실적 발표 임박(D-N)은 yfinance `earnings_dates`/`calendar` 의 다음 실적일(`earnings.nextEarnings`)로 계산합니다. MarketData.app earnings 엔드포인트는 유료 플랜 전용이라 사용하지 않습니다.
 
 ## 🔗 교차 배지 · crossContext (다른 앱 공개 JSON 공유)
 
@@ -113,6 +124,7 @@ python scripts/collect.py --no-cache # 캐시 무시
 - 수집 실패 종목·항목은 **건너뛰거나 null** 로 저장합니다. 추정·더미 값은 넣지 않습니다.
 - 개별 종목 펀더멘털은 `scripts/.cache/` 에 20시간 캐시되어 재실행이 빠릅니다. (커밋 제외)
 - `scripts/cross_context.py`: market-crash-alert · prophet · derivatives-radar 공개 JSON 교차 컨텍스트 수집·매핑 (실패 시 해당 값만 null)
+- `MARKETDATA_API_KEY` (GitHub Actions 저장소 시크릿): 옵션 예상 변동폭 수집. 없으면 이 항목만 비어 있고 나머지는 정상 갱신
 
 ## 구조
 

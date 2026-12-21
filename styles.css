@@ -350,6 +350,9 @@
   .badge.cross{border-style:dashed}
   .badge.cross i{color:var(--accent)}
   .badge.cross.deriv i{color:var(--warn)}
+  /* 옵션 예상 변동폭 · 실적 임박 (실적 D-N 은 기존 warm/hot 색 사용) */
+  .badge.opt{background:rgba(79,140,255,.08);border-color:rgba(79,140,255,.24);color:var(--accent)}
+  .badge.opt i{color:var(--accent);opacity:.8}
   .sc-more .kv div.kv-cross,.trow-detail .kv div.kv-cross{grid-column:1 / -1}
   .sc-more .kv div.kv-cross b,.trow-detail .kv div.kv-cross b{white-space:normal;text-align:right;font-family:'Pretendard',sans-serif}
   .stop-line{margin:6px 0 0;font-size:.7rem;line-height:1.55;color:var(--muted)}
