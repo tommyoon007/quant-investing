@@ -743,13 +743,18 @@ def recommendation_picks(lead_rows: list[tuple[float, dict]], limit: int = 6) ->
             continue
         if isinstance(score, (int, float)) and score < 50:
             continue
-        picked.append((stars, pick, s["ticker"], s.get("sectorKo") or "기타"))
+        picked.append((stars, pick, s["ticker"], s.get("sectorKo") or "기타",
+                       str(s.get("name") or "").strip().lower()))
     picked.sort(key=lambda x: (-x[0], -x[1]))   # 파이썬 정렬은 안정 정렬 — 동점은 종합점수 순 유지
-    out, per_sector = [], {}
-    for _stars, _pick, tk, sec in picked:
+    out, per_sector, seen_names = [], {}, set()
+    for _stars, _pick, tk, sec, nm in picked:
+        if nm and nm in seen_names:      # app.js buildRecs 와 같게 같은 회사명(예: FOX·FOXA)은 한 번만
+            continue
         if per_sector.get(sec, 0) >= 2:
             continue
         per_sector[sec] = per_sector.get(sec, 0) + 1
+        if nm:
+            seen_names.add(nm)
         out.append(tk)
         if len(out) >= limit:
             break
