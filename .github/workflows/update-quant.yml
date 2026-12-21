@@ -33,6 +33,8 @@ jobs:
           pip install yfinance pandas numpy requests lxml html5lib beautifulsoup4
 
       - name: 데이터 수집 · 점수 계산
+        env:
+        MARKETDATA_API_KEY: ${{ secrets.MARKETDATA_API_KEY }}
         run: python scripts/collect.py
 
       - name: 변경분 커밋
