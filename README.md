@@ -54,6 +54,7 @@
 
 - 대상 선정: 포트폴리오 공개 티커 목록(`portfolio-manager/sec_tickers.json`)의 보유 종목 → `🎯 한박자 선행` 상위 10 → `⭐ 종목 추천` 6 → 종합 점수 상위 순으로 최대 25종목.
 - 종목당 **2크레딧**: 만기 목록 조회 1크레딧 → 0DTE 를 제외한 14~35일 사이의 가장 가까운 만기 1개 선택 → 그 만기만 체인 조회 1크레딧(과거 확정 세션 기준 1,000계약당 1크레딧, `strikeLimit` 으로 ATM 주변만 수신).
+- `date` 쿼리는 MarketData.app 에서 **과거 세션 전용**입니다. `as_of` 가 미국 동부 오늘(아직 과거 세션이 아닌 날짜)이면 오늘 날짜 대신 **미국 동부 오늘의 직전 평일**을 과거 세션 후보로 조회하고, 휴장일(404 `no_data`)·아직 확정 전인 세션(402 `latest available is YYYY-MM-DD`)·400 `Invalid date` 는 날짜를 하루씩 되돌려 재시도해 실제 거래일을 찾습니다. `date` 생략은 마지막 폴백이며(유료 플랜에서는 실시간 체인이 계약 수만큼 크레딧), 기준일(`asOf`)·DTE 는 응답의 `updated` 시각(미국 동부)으로 맞춥니다.
 - `MARKETDATA_API_KEY` 는 환경변수로만 읽고 출력·저장하지 않습니다. 키가 없거나 조회에 실패하면 새 값 대신 **직전 `data/quant_data.json` 의 `options` 를 기준일(`as_of`)로부터 7일 미만이면 그대로 유지**하고, 7일 이상 오래됐을 때만 비웁니다(`carryDays`·`carriedOver`·`droppedStale` 을 `meta.options` 에 기록). (Free Forever 하루 100크레딧 안에서 돌아가도록 50크레딧으로 제한)
 - 실적 발표 임박(D-N)은 yfinance `earnings_dates`/`calendar` 의 다음 실적일(`earnings.nextEarnings`)로 계산합니다. MarketData.app earnings 엔드포인트는 유료 플랜 전용이라 사용하지 않습니다.
 

@@ -11,6 +11,10 @@
 1크레딧 = 2크레딧, 하루 OPTION_TARGET_MAX(25)종목 · OPTION_BUDGET(50)크레딧 이내로 제한한다.
 만기는 0DTE 를 제외한 14~35질 사이의 가장 가까운 만기 1개를 골라 그 만기만 조회한다.
 키가 없거나 실패하면 그 종목의 options 는 null 로 두고 수집은 그대로 진행한다.
+MarketData.app 의 date 쿼리는 과거 세션 전용이라 as_of 가 미국 동부 오늘(아직 과거 세션이 아닌
+날짜)이면 date=as_of 가 400 Invalid date 가 된다 → 미국 동부 오늘의 직전 평일을 과거 세션 후보로
+쓰고, 휴장일(404 no_data)·미확정 세션(402 latest available)·400 은 하루씩 되돌리며 실제 거래일을
+찾는다. (date 생략은 마지막 폴백 — 유료 플랜에서는 실시간 체인이 계약 수만큼 크레딧을 쓴다.)
 단, 직전 data/quant_data.json 에 저장된 options 가 기준일(as_of)로부터 OPTION_CARRY_DAYS(7)일
 미만이면 키 없음·조회 실패와 무관하게 그대로 유지(보존)한다. 7일 이상 오래됐을 때만 비운다.
 실적 발표 임박(D-N)은 yfinance earnings_dates/calendar 의 다음 실적일로 계산한다.
@@ -39,6 +43,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -59,6 +64,25 @@ UA = {"User-Agent": "Mozilla/5.0 (compatible; quant-investing-collector/1.0)"}
 # ---- MarketData.app 옵션 예상 변동폭 · 실적 임박 ----
 MD_API = "https://api.marketdata.app/v1"
 MD_KEY_ENV = "MARKETDATA_API_KEY"          # 환경변수로만 읽는다 (출력·파일 저장 금지)
+ET_TZ = ZoneInfo("America/New_York")       # MarketData.app 의 date 파라미터 기준 시간대 (미국 동부)
+
+
+def _et_today() -> str:
+    """미국 동부 오늘 날짜(YYYY-MM-DD). MarketData.app 의 date 는 '과거' 세션 전용이라 오늘은 넘기면 안 된다."""
+    return datetime.now(ET_TZ).strftime("%Y-%m-%d")
+
+
+def _prev_weekday(date_str: str) -> str | None:
+    """date_str 의 직전 평일(월~금) 날짜 — 휴장일은 API 404 no_data·402 응답으로 추가 보정한다."""
+    try:
+        d = datetime.strptime(str(date_str)[:10], "%Y-%m-%d").date() - timedelta(days=1)
+    except Exception:
+        return None
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+
 OPTION_TARGET_MAX = 25                      # 옵션 조회 종목 상한 — 종목당 2크레딧(만기 목록 1 + 체인 1) = 하루 최대 50크레딧
 OPTION_BUDGET = 50                          # 하루 최대 크레딧 — 무료 플랜(하루 100)의 절반 이내
 OPTION_MIN_DTE = 14                         # 만기 선택 범위 — 0DTE·단기 만기 제외(변동폭이 너무 작아 정보 가치가 낮음)
@@ -809,6 +833,9 @@ class OptionQuota:
         self.remaining = None
         self.expired = False
         self.date = None   # API 가 허용하는 최신 확정 세션 (체험/무료 플랜은 최대 1거래일 지연)
+        self.omit_date = False    # date 파라미터 생략 모드 — 마지막 수단(실시간 체인은 계약 수만큼 크레딧)
+        self.date_confirmed = False  # 어느 날짜든 성공 응답을 받았는지 — 이후 404 는 종목에 데이터가 없는 것
+        self.session_date = None  # 응답으로 판별한 실제 데이터 세션 기준일 (미국 동부 날짜)
 
     def can(self, need: int = 1) -> bool:
         return ((not self.expired) and self.used + need <= self.budget
@@ -925,11 +952,24 @@ def parse_option_chain(data: dict) -> dict | None:
 
 
 def _md_get(sym: str, path: str, params: dict, quota: OptionQuota):
-    """MarketData.app GET 1건 — 상태·본문·헤더 반환, 크레딧 소모량·남은 크레딧 기록, 402 최신 세션 보정."""
-    for attempt in range(2):
-        date = quota.date or params.get("date")
+    """MarketData.app GET 1건 — 상태·본문·헤더 반환, 크레딧 소모량·남은 크레딧 기록, 날짜 보정.
+
+    date 는 과거 세션 전용이다(미국 동부 오늘 이후의 날짜는 400 Invalid date). 휴장일·주말은
+    404 no_data, 아직 확정 전인 세션은 402(latest available is YYYY-MM-DD)로 오므로 실제 거래일을
+    찾을 때까지 날짜를 하루씩(평일 기준) 되돌려 재시도한다. date 를 생략하면 유료 플랜에서는
+    실시간 체인이 계약 수만큼 크레딧을 쓰므로 마지막 수단으로만 쓴다.
+    """
+    for attempt in range(6):
         q = dict(params)
-        if date:
+        date = quota.date or params.get("date")
+        if quota.omit_date:
+            q.pop("date", None)
+            date = None
+        elif date:
+            if str(date)[:10] >= _et_today():
+                # 미국 동부 오늘(또는 그 이후) 날짜는 아직 '과거 세션'이 아니다 → 직전 평일로
+                date = _prev_weekday(_et_today()) or str(date)[:10]
+                quota.date = date
             q["date"] = date
         url = f"{MD_API}/{path}?{urllib.parse.urlencode(q)}"
         status, data, headers = _md_request(url)
@@ -942,6 +982,7 @@ def _md_get(sym: str, path: str, params: dict, quota: OptionQuota):
         # 헤더의 consumed 는 서버 집계가 한 박자 늦을 때가 있어(0으로 보일 때 있음) 성공 응답은 최소 1크레딧으로 센다
         if status in (200, 203):
             quota.used += max(spent, 1)
+            quota.date_confirmed = True
         elif spent > 0:
             quota.used += spent
         rem = headers.get("x-api-ratelimit-remaining")
@@ -950,11 +991,31 @@ def _md_get(sym: str, path: str, params: dict, quota: OptionQuota):
                 quota.remaining = int(rem)
             except ValueError:
                 pass
-        if status == 402 and attempt == 0:
+        if status == 400 and date and not quota.omit_date:
+            msg = str((data or {}).get("errmsg") or "")
+            if "Invalid date" in msg:
+                nd = _prev_weekday(date) if attempt < 4 else None
+                if nd:
+                    quota.date = nd
+                    print(f"[opt] MarketData.app 400 Invalid date({date}) → {nd} 재시도", flush=True)
+                    continue
+                quota.omit_date = True
+                print(f"[opt] MarketData.app 400 Invalid date({date}) → date 생략 후 재시도", flush=True)
+                continue
+        if status == 404 and date and not quota.date_confirmed and not quota.omit_date:
+            if str((data or {}).get("s") or "") == "no_data":
+                # 휴장일·주말(또는 아직 데이터 없는 날) → 직전 평일로 되돌려 재시도
+                nd = _prev_weekday(date)
+                if nd:
+                    quota.date = nd
+                    print(f"[opt] MarketData.app {date} 데이터 없음 → {nd} 재시도", flush=True)
+                    continue
+        if status == 402:
             msg = str((data or {}).get("errmsg") or "")
             m = re.search(r"latest available is (\d{4}-\d{2}-\d{2})", msg)
             if m and m.group(1) != date:
                 quota.date = m.group(1)
+                quota.omit_date = False
                 print(f"[opt] MarketData.app 최신 확정 세션 → {quota.date}", flush=True)
                 continue
             quota.expired = True
@@ -964,6 +1025,24 @@ def _md_get(sym: str, path: str, params: dict, quota: OptionQuota):
             return 429, data, headers
         return status, data, headers
     return 0, None, {}
+
+
+def _chain_session_date(data: dict) -> str | None:
+    """옵션 체인 응답의 updated(계약 시각, unix 초) 최댓값 → 미국 동부 날짜.
+
+    date 없이 조회하면 플랜이 허용하는 최신 세션(무료: 최근 확정 세션)이 오므로, 응답만으로
+    실제 데이터 기준일을 판별해 asOf·DTE 를 맞춘다. 판별 실패 시 None.
+    """
+    ups = (data or {}).get("updated")
+    if not isinstance(ups, list) or not ups:
+        return None
+    vals = [v for v in (_num_or_none(x) for x in ups) if v and v > 0]
+    if not vals:
+        return None
+    try:
+        return datetime.fromtimestamp(max(vals), timezone.utc).astimezone(ET_TZ).strftime("%Y-%m-%d")
+    except Exception:
+        return None
 
 
 def pick_option_expiry(expirations: list, chain_date: str):
@@ -1001,6 +1080,8 @@ def fetch_option_expected_move(sym: str, as_of: str, quota: OptionQuota) -> dict
             try:
                 doc = json.loads(cache_file.read_text())
                 if isinstance(doc, dict) and doc.get("options"):
+                    if quota.session_date is None and doc["options"].get("asOf"):
+                        quota.session_date = doc["options"]["asOf"]
                     return doc["options"]
             except Exception:
                 pass
@@ -1008,15 +1089,23 @@ def fetch_option_expected_move(sym: str, as_of: str, quota: OptionQuota) -> dict
         return None
     qsym = urllib.parse.quote(sym)
 
+    # date 쿼리는 과거 세션 전용 — as_of 가 미국 동부 오늘(또는 그 이후)이면 아직 과거 세션이 아니다.
+    # (오늘 날짜를 넘기면 400 Invalid date, date 를 생략하면 유료 플랜 실시간 체인이 계약 수만큼 크레딧)
+    # → 미국 동부 오늘 이전의 가장 가까운 평일을 과거 세션 후보로 쓴다. 휴장일이면 404 no_data 로
+    #   확인돼 _md_get 이 하루씩 되돌리며 실제 거래일을 찾는다.
+    query_date = quota.date or str(as_of)[:10]
+    if query_date >= _et_today():
+        query_date = _prev_weekday(_et_today()) or query_date
+
     # 1) 만기 목록 (1크레딧)
-    status, data, _headers = _md_get(sym, f"options/expirations/{qsym}/", {"date": quota.date or as_of}, quota)
+    status, data, _headers = _md_get(sym, f"options/expirations/{qsym}/", {"date": query_date}, quota)
     if status not in (200, 203) or not isinstance(data, dict):
         if status not in (404, 402, 429):
             msg = str((data or {}).get("errmsg") or (data or {}).get("s") or "")[:120]
             print(f"[opt] {sym} 만기 목록 응답 {status}: {msg}", flush=True)
         return None
     expirations = data.get("expirations") or []
-    chain_date = quota.date or as_of
+    chain_date = quota.date or query_date
     expiry, dte = pick_option_expiry(expirations, chain_date)
     if not expiry:
         return None
@@ -1032,9 +1121,11 @@ def fetch_option_expected_move(sym: str, as_of: str, quota: OptionQuota) -> dict
         return None
     parsed = parse_option_chain(data)
     if parsed:
-        # 402 로 "최신 확정 세션"이 보정됐을 수 있어 실제 체인 기준일로 asOf·DTE 를 다시 맞춘다
-        chain_date = quota.date or chain_date
+        # 402 로 "최신 확정 세션"이 보정됐거나 date 없이(최신 세션) 조회했을 수 있어
+        # 실제 체인 기준일로 asOf·DTE 를 다시 맞춘다
+        chain_date = quota.date or (_chain_session_date(data) if quota.omit_date else None) or chain_date
         parsed["asOf"] = chain_date
+        quota.session_date = chain_date
         try:
             dte = (datetime.strptime(expiry, "%Y-%m-%d").date()
                    - datetime.strptime(chain_date, "%Y-%m-%d").date()).days
@@ -1152,6 +1243,9 @@ def enrich_options(stocks: list[dict], as_of: str | None, prev_doc: dict | None 
     meta["ok"] = ok
     if quota.date:
         meta["asOf"] = quota.date
+    elif quota.session_date:
+        # date 없이 조회한 경우 응답(updated)에서 판별한 실제 세션 기준일
+        meta["asOf"] = quota.session_date
     elif ok == 0 and meta["carriedOver"]:
         meta["asOf"] = prev_meta_asof
     else:
