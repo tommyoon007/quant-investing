@@ -389,10 +389,21 @@ def calc_technicals(sub: pd.DataFrame, wk_close: pd.Series | None = None) -> dic
 
     prev = float(close.iloc[-2]) if len(close) >= 2 else None
 
+    # 단기 흐름 — 원본 일봉 종가에서 정확한 거래일 수익률(2·3·5거래일)을 계산한다
+    # (스파크라인은 60점 다운샘플이라 점 간격이 약 4.3거래일이므로 대용 금지)
+    ret2d, ret3d, ret5d = pct_ret(close, 2), pct_ret(close, 3), pct_ret(close, 5)
+    # 전일 값 — 전일 종가까지의 일봉으로 RSI(14)·300일선 이격을 그대로 다시 계산
+    rsi_prev = rsi(close.iloc[:-1]) if len(close) >= 16 else None
+    ma300_prev = sma(close.iloc[:-1], 300)
+    d300_prev = ((prev / ma300_prev - 1) * 100) if (prev and ma300_prev) else None
+
     return {
         "price": round(price, 2),
         "prevClose": round(prev, 2) if prev else None,
         "dayChangePct": round((price / prev - 1) * 100, 2) if prev else None,
+        "ret2d": round(ret2d, 2) if ret2d is not None else None,
+        "ret3d": round(ret3d, 2) if ret3d is not None else None,
+        "ret5d": round(ret5d, 2) if ret5d is not None else None,
         "ret1m": round(r1, 2) if r1 is not None else None,
         "ret3m": round(r3, 2) if r3 is not None else None,
         "ret6m": round(r6, 2) if r6 is not None else None,
@@ -401,6 +412,7 @@ def calc_technicals(sub: pd.DataFrame, wk_close: pd.Series | None = None) -> dic
         "ma300": round(ma300, 2) if ma300 else None,
         "ma150Dev": round((price / ma150 - 1) * 100, 2) if ma150 else None,
         "ma300Dev": round((price / ma300 - 1) * 100, 2) if ma300 else None,
+        "ma300DevPrev": round(d300_prev, 2) if d300_prev is not None else None,
         "w150": round(w150, 2) if w150 else None,
         "w150Dev": round((price / w150 - 1) * 100, 2) if w150 else None,
         "w300": round(w300, 2) if w300 else None,
@@ -411,6 +423,7 @@ def calc_technicals(sub: pd.DataFrame, wk_close: pd.Series | None = None) -> dic
         "aboveW300": bool(w300 and price > w300),
         "goldenAlign": bool(ma150 and ma300 and ma150 > ma300),
         "rsi14": round(rsi(close), 1) if rsi(close) is not None else None,
+        "rsi14Prev": round(rsi_prev, 1) if rsi_prev is not None else None,
         "stochK": round(k, 1) if k is not None else None,
         "stochD": round(d, 1) if d is not None else None,
         "macd": round(m, 2) if m is not None else None,

@@ -34,7 +34,7 @@
   const TIMING_CRITERIA = [
     '🟢 매수 타점: 한박자 선행 통과 + RSI 40~53 + 300일선 이격 0%~+10%',
     '🟡 익절 접근: 한박자 선행 통과 + (RSI 62~65 또는 300일선 이격 +17%~+20%)',
-    '🔴 매도·이탈: EPS 서프 > 0% + (RSI ≥ 68 과열 또는 150·300일선 동시 이탈)',
+    '🔴 매도·이탈: RSI ≥ 68 과열 또는 150·300일선 동시 이탈',
   ];
   const EXIT_CRITERIA = [
     '📈 1차 분할 익절: RSI(14) 68 이상 — 70 이상이면 과열 경고·추격 금지',
@@ -168,17 +168,18 @@
     const spark = (t.spark || []).filter(isNum);
     if (!isNum(rsi) || !isNum(d300) || !isNum(price) || price <= 0 || spark.length < 6) return null;
 
-    const last = spark[spark.length - 1];
-    const chg = (back) => {
-      const base = spark[spark.length - back];
-      return base ? (last / base - 1) * 100 : null;
-    };
-    const ret2 = chg(3), ret3 = chg(4), ret5 = chg(6);
+    /* 2·3·5거래일 수익률과 전일 RSI·300일선 이격은 원본 일봉에서 계산해 둔 값을 그대로 쓴다
+       (스파크라인은 60점 다운샘플이라 점 간격이 약 4.3거래일 — 구간 수익률·전일값 대용으로 쓰지 않는다).
+       값이 없는 옛 데이터는 근사하지 않고 비워 둔다 */
+    const ret2 = isNum(t.ret2d) ? t.ret2d : null;
+    const ret3 = isNum(t.ret3d) ? t.ret3d : null;
     const mh = t.macdHist, dayChg = t.dayChangePct;
 
-    const rsiPrev = clamp(rsi - (isNum(ret5) ? ret5 * 1.4 : 0), 0, 100);
-    const d300Prev = ((spark[spark.length - 6] / price) * (1 + d300 / 100) - 1) * 100;
-    const delta = zoneGap(rsi, d300) - zoneGap(rsiPrev, d300Prev);
+    const rsiPrev = isNum(t.rsi14Prev) ? t.rsi14Prev : null;
+    const d300Prev = isNum(t.ma300DevPrev) ? t.ma300DevPrev : null;
+    const delta = (rsiPrev != null || d300Prev != null)
+      ? zoneGap(rsi, d300) - zoneGap(rsiPrev != null ? rsiPrev : rsi, d300Prev != null ? d300Prev : d300)
+      : 0;
     const tail = `RSI ${rsi.toFixed(0)} · 300일선 ${pct(d300)}`;
 
     if (inBuyZone(s)) {
@@ -438,6 +439,9 @@
       const d300 = t.ma300Dev;
       const pe = q.peTrailing;
       const pef = q.peForward;
+      /* 🔴 매도·이탈 상태 종목은 추천 후보에서도 제외 */
+      const timingNow = classifyTiming(s);
+      if (timingNow && timingNow.group === 'sell') continue;
 
       const quantPt = clamp((score || 0) / 100, 0, 1) * 25;
       const earnPt = isNum(eps) ? clamp(eps / 30, 0, 1) * 25 : 0;
@@ -515,7 +519,7 @@
         '한박자 선행 통과 종목 중에서만 선별',
         '균형 점수 = 퀀트 종합 35% + 실적 서프 25% + 밸류(PER) 25% + 진입 자리(RSI·300일선) 15%',
         '추천 강도 ★ = 퀀트 70+ / EPS 서프 +15%+ / RSI 40~55 / PER 20배 이하 / 300일선 0~+12% 각 1점 (경계 0.5점)',
-        'PER 60배 초과 · RSI 60 초과는 제외, 같은 섹터 최대 2종목, 별 높은 순 정렬',
+        'PER 60배 초과 · RSI 60 초과 · 🔴 매도·이탈 종목은 제외, 같은 섹터 최대 2종목, 별 높은 순 정렬',
         '추천은 후보 정리이며 매수 권유가 아님',
       ],
     };
@@ -537,7 +541,9 @@
 
     const hot = isNum(rsi) && rsi >= 68;
     const broken = (t.above150 === false) && (t.above300 === false);
-    if (isNum(eps) && eps > 0 && (hot || broken)) {
+    /* 매도·이탈은 EPS 서프라이즈와 무관하게 과열·추세 이탈만으로 판정한다
+       (EPS 결측·어닝쇼크 종목이 🔴 그룹에서 빠지던 버그 수정) */
+    if (hot || broken) {
       group = 'sell';
       if (hot) tags.push('과열');
       if (broken) tags.push('이탈');
@@ -1759,6 +1765,12 @@
       out.ma300Dev = round2((price / ma300 - 1) * 100);
       out.above300 = price > ma300;
     }
+    // 전일 300일선 이격 — 전일 종가와 전일까지의 300일선(같은 배당 보정 계수)
+    const s300Prev = smaSeq(live.slice(0, -1), 300);
+    const prevPx = live.length >= 2 ? live[live.length - 2] : null;
+    if (s300Prev && isNum(prevPx) && prevPx > 0) {
+      out.ma300DevPrev = round2((prevPx / (s300Prev * f300) - 1) * 100);
+    }
     if (ma150 && ma300) out.goldenAlign = ma150 > ma300;
 
     // 주봉 150주·300주선 — 한 주 안에서는 선 값이 그대로라 현재가로만 다시 나눈다
@@ -1786,6 +1798,8 @@
       const rsiBase = rsiSeq(baseCloses);
       const off = (isNum(base.rsi14) && rsiBase != null) ? base.rsi14 - rsiBase : 0;
       out.rsi14 = round1(clamp(rsiNow + off, 0, 100));
+      const rsiPrevNow = rsiSeq(live.slice(0, -1));   // 전일(마지막 완료 봉)까지의 RSI
+      if (rsiPrevNow != null) out.rsi14Prev = round1(clamp(rsiPrevNow + off, 0, 100));
     }
     const histNow = macdHistSeq(live);
     if (histNow != null) {
@@ -1795,7 +1809,7 @@
     }
 
     // 1·3·6·12개월 수익률
-    for (const [key, n] of [['ret1m', 21], ['ret3m', 63], ['ret6m', 126], ['ret12m', 252]]) {
+    for (const [key, n] of [['ret2d', 2], ['ret3d', 3], ['ret5d', 5], ['ret1m', 21], ['ret3m', 63], ['ret6m', 126], ['ret12m', 252]]) {
       const a = retSeq(live, n);
       if (a == null) continue;
       const b = retSeq(baseCloses, n);
@@ -1838,6 +1852,7 @@
         ma150: t.ma150, ma300: t.ma300, w150: t.w150, w300: t.w300,
         w150Dev: t.w150Dev, w300Dev: t.w300Dev,
         rsi14: t.rsi14, macdHist: t.macdHist, high52: t.high52, fromHigh52: t.fromHigh52,
+        ret2d: t.ret2d, ret3d: t.ret3d, ret5d: t.ret5d,
         ret1m: t.ret1m, ret3m: t.ret3m, ret6m: t.ret6m, ret12m: t.ret12m,
         spark: Array.isArray(t.spark) ? t.spark.slice() : null,
       };
